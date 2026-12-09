@@ -1,0 +1,10 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #f5f6f8; color: #1d2330; }
+main { max-width: 440px; margin: 0 auto; padding: 32px 20px; text-align: center; }
+h1 { margin: 0; font-size: 2.4rem; color: #1f7a8c; }
+button { font: inherit; padding: 12px; border: 1px solid #d5d9e0; border-radius: 12px; background: #fff; color: inherit; }
+.stages { display: flex; gap: 8px; margin: 24px 0; }
+.stages button { flex: 1; }
+.stages .on { background: #1f7a8c; border-color: #1f7a8c; color: #fff; }
+.upload { display: block; padding: 40px 16px; border: 2px dashed #1f7a8c; border-radius: 16px; background: #fff; overflow-wrap: anywhere; }
+.go { width: 100%; margin-top: 16px; opacity: .6; }
