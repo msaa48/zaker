@@ -382,81 +382,91 @@ async function subjectView(id) {
   }
 
   // ----- رفع -----
+  async function classify(filename, text) {
+    const g = guessPart(filename, text);
+    const local = { name: filename, kind: guessKind(filename, text), part_no: g ? g.no : null, part_label: g ? g.label : "", ai: false };
+    try {
+      const r = await fetch(SB + "/functions/v1/classify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filename, text: text.slice(0, 3500) }), signal: AbortSignal.timeout(40000) });
+      const j = await r.json();
+      if (j.ok) return { name: j.name || filename, kind: j.kind, part_no: j.part_no ?? local.part_no, part_label: j.part_label || local.part_label, ai: true };
+    } catch { /* نكمل بالتخمين المحلي */ }
+    return local;
+  }
+
   function openUpload() {
-    let mode = "file", file = null;
-    const nameI = h("input", { type: "text", maxlength: "120", placeholder: "اسم الملف (مثلا: منهج الفصل الأول)" });
-    const kindS = h("select", {}, Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v)));
+    let mode = "file", rows = [], run = 0, reading = false;
     const fileI = h("input", { type: "file", multiple: true, accept: ".txt,.md,.pdf,.docx", style: "min-height:48px;width:100%" });
     const ta = h("textarea", { placeholder: "الصق نص المنهج هنا…" });
-    const st = h("div");
+    const list = h("div"), st = h("div");
     const save = h("button", { class: "btn pri block", style: "margin-top:14px" }, "حفظ وتوليد");
-    const noI = h("input", { type: "number", min: "0", max: "999", inputmode: "numeric", placeholder: "بيتعرف تلقائي" });
-    const labI = h("input", { type: "text", maxlength: "80", placeholder: "مثلا: الفصل الثالث" });
-    let text0 = "", touched = false;
-    kindS.addEventListener("change", () => { touched = true; });
-    const detect = () => {
-      const n = file && mode === "file" ? file.name : nameI.value, g = guessPart(n, text0);
-      if (g) { if (!noI.value) noI.value = g.no; if (!labI.value) labI.value = g.label; }
-      if (!touched) kindS.value = guessKind(n, text0);
+
+    const makeRow = (text, filename) => {
+      const nameI = h("input", { type: "text", maxlength: "120", value: filename });
+      const kindS = h("select", {}, Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v)));
+      const noI = h("input", { type: "number", min: "0", max: "999", inputmode: "numeric" });
+      const labI = h("input", { type: "text", maxlength: "80" });
+      const info = h("div", { class: "meta-line" }, "🤖 بيقرا الملف ويملا البيانات…");
+      const el = h("div", { class: "card" }, info, h("label", {}, "الاسم"), nameI, h("label", {}, "النوع"), kindS, h("label", {}, "رقم الجزء (للترتيب)"), noI, h("label", {}, "عنوان الجزء"), labI);
+      const row = { text, filename, el, nameI, kindS, noI, labI, saved: false };
+      const edited = new Set();
+      [nameI, kindS, noI, labI].forEach((x) => x.addEventListener("input", () => edited.add(x)));
+      row.fillAI = async () => {
+        const r = await classify(filename, text);
+        const set = (x, v) => { if (!edited.has(x)) x.value = v ?? ""; };
+        set(nameI, r.name.slice(0, 120)); set(kindS, r.kind); set(noI, r.part_no); set(labI, r.part_label);
+        info.textContent = (r.ai ? "✓ اتملا تلقائي" : "⚠ الذكاء مشغول، اتخمّن من النص") + " — راجع وعدّل لو حابب (" + filename + ")";
+      };
+      return row;
     };
+
+    async function prepare(items) {
+      const mine = ++run;
+      reading = true; rows = []; save.disabled = true; fill(list); fill(st, h("div", { class: "spin" }, h("i"), "بقرا الملفات…"));
+      const failed = [];
+      for (const it of items) {
+        try {
+          const text = (await it.get()).replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, MAX_UP);
+          if (mine !== run) return;
+          if (text.length < 100) throw new Error("short");
+          const row = makeRow(text, it.name.slice(0, 120));
+          rows.push(row); list.append(row.el);
+          await row.fillAI();
+          if (mine !== run) return;
+        } catch { failed.push(it.name); }
+      }
+      reading = false; save.disabled = false;
+      fill(st, failed.length ? h("div", { class: "err" }, "مقدرتش أقرا نص من: " + failed.join("، ") + " (ممكن يكون صور مسكانة أو النص قصير).") : null);
+    }
+    const reset = () => { run++; reading = false; rows = []; fill(list); fill(st); save.disabled = false; };
+
+    fileI.addEventListener("change", () => prepare([...fileI.files].map((f) => ({ name: f.name.replace(/\.[^.]+$/, ""), get: () => extractText(f) }))));
+    ta.addEventListener("change", () => prepare([{ name: "نص ملصوق", get: async () => ta.value }]));
+
     const fileBox = h("div", {}, h("label", {}, "اختار ملف أو أكتر (PDF / Word / نص)"), fileI);
     const pasteBox = h("div", { style: "display:none" }, h("label", {}, "النص"), ta);
     const b1 = h("button", { "aria-pressed": "true" }, "ملف"), b2 = h("button", { "aria-pressed": "false" }, "لصق نص");
-    const setMode = (m) => { mode = m; b1.setAttribute("aria-pressed", String(m === "file")); b2.setAttribute("aria-pressed", String(m === "paste")); fileBox.style.display = m === "file" ? "block" : "none"; pasteBox.style.display = m === "paste" ? "block" : "none"; };
+    const setMode = (m) => { if (m === mode) return; mode = m; reset(); fileI.value = ""; ta.value = ""; b1.setAttribute("aria-pressed", String(m === "file")); b2.setAttribute("aria-pressed", String(m === "paste")); fileBox.style.display = m === "file" ? "block" : "none"; pasteBox.style.display = m === "paste" ? "block" : "none"; };
     b1.onclick = () => setMode("file"); b2.onclick = () => setMode("paste");
-    fileI.addEventListener("change", () => { file = fileI.files[0] || null; if (!file) return;
-      if (fileI.files.length > 1) {
-        nameI.value = ""; noI.value = ""; labI.value = "";
-        fill(st, h("div", { class: "note" }, "اخترت " + nf(fileI.files.length) + " ملفات. الاسم ورقم الجزء وعنوانه هيتحددوا لكل ملف لوحده."));
-        return;
-      }
-      fill(st);
-      nameI.value = file.name.replace(/\.[^.]+$/, ""); noI.value = ""; labI.value = ""; text0 = "";
-      const picked = file;
-      extractText(picked).then((t) => { if (file === picked) { text0 = t; detect(); } }).catch(() => {});
-    });
-    ta.addEventListener("change", () => { text0 = ta.value; detect(); });
-    const close = openSheet("رفع للمادة", h("div", {}, h("div", { class: "seg" }, b1, b2), fileBox, pasteBox, h("label", {}, "الاسم"), nameI, h("label", {}, "النوع"), kindS, h("label", {}, "رقم الجزء (للترتيب)"), noI, h("label", {}, "عنوان الجزء"), labI, st,
+    const close = openSheet("رفع للمادة", h("div", {}, h("div", { class: "seg" }, b1, b2), fileBox, pasteBox, list, st,
       h("div", { class: "meta-line" }, "الملف بيتشاف لكل طلبة المادة. بنحفظ النص المستخرج بس، مش الملف الأصلي."), save));
+
     save.addEventListener("click", async () => {
-      fill(st); save.disabled = true;
-      const many = mode === "file" ? [...fileI.files] : [];
-      if (many.length > 1) {
-        const failed = []; let ok = 0;
-        for (let i = 0; i < many.length; i++) {
-          const f = many[i];
-          fill(st, h("div", { class: "spin" }, h("i"), "برفع " + nf(i + 1) + " من " + nf(many.length) + ": " + f.name));
-          try {
-            const text = (await extractText(f)).replace(/\u0000/g, "").trim().slice(0, MAX_UP);
-            if (text.length < 100) throw new Error("مفيش نص مقروء");
-            const name = f.name.replace(/\.[^.]+$/, "").slice(0, 120), g = guessPart(name, text);
-            const [row] = await rest("study_files", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ subject_id: subject.id, name, kind: touched ? kindS.value : guessKind(name, text), content: text, part_no: g ? Math.min(999, g.no) : null, part_label: g ? g.label.slice(0, 80) : null }) });
-            S.sel.add(row.id); S.content.set(row.id, text); ok++;
-          } catch (e) { failed.push(f.name + (e.status === 409 ? " (مترفوع قبل كده)" : " (متقراش أو متحفظش)")); }
-        }
-        try { S.files = (await rest(`study_files?subject_id=eq.${encodeURIComponent(subject.id)}&select=id,name,kind,chars,created_at,part_no,part_label`)).sort(byPart); drawList(); } catch { /* الصفحة هتتحدث مع أول تحميل */ }
-        fileI.value = ""; file = null; save.disabled = false;
-        fill(st, h("div", { class: failed.length ? "err" : "ok-note" }, "اترفع " + nf(ok) + " من " + nf(many.length) + (failed.length ? " — فشل: " + failed.join("، ") : "")));
-        return;
+      if (reading) return;
+      const todo = rows.filter((r) => !r.saved);
+      if (!todo.length) { fill(st, h("div", { class: "err" }, "اختار ملف أو الصق نص الأول.")); return; }
+      save.disabled = true;
+      const failed = []; let study = false;
+      for (const r of todo) {
+        try {
+          const part_no = r.noI.value === "" ? null : Math.min(999, Math.max(0, Math.round(Number(r.noI.value))));
+          const [row] = await rest("study_files", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ subject_id: subject.id, name: r.nameI.value.trim() || r.filename, kind: r.kindS.value, content: r.text, part_no, part_label: r.labI.value.trim() || null }) });
+          r.saved = true; r.el.remove(); S.sel.add(row.id); S.content.set(row.id, r.text); if (r.kindS.value !== "exam") study = true;
+        } catch (e) { failed.push(r.filename + (e.status === 409 ? " (مترفوع قبل كده)" : " (متحفظش)")); }
       }
-      try {
-        let text = mode === "paste" ? ta.value : file ? await extractText(file) : "";
-        text = text.replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim();
-        if (text.length < 100) throw new Error(file && mode === "file" ? "scan" : "short");
-        let cut = false; if (text.length > MAX_UP) { text = text.slice(0, MAX_UP); cut = true; }
-        if (!text0) { text0 = text; detect(); }
-        const part_no = noI.value === "" ? null : Math.min(999, Math.max(0, Math.round(Number(noI.value))));
-        const part_label = labI.value.trim() || null;
-        const name = nameI.value.trim() || (file ? file.name : "نص ملصوق");
-        const [row] = await rest("study_files", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ subject_id: subject.id, name, kind: kindS.value, content: text, part_no, part_label }) });
-        S.files = (await rest(`study_files?subject_id=eq.${encodeURIComponent(subject.id)}&select=id,name,kind,chars,created_at,part_no,part_label`)).sort(byPart);
-        S.sel.add(row.id); S.content.set(row.id, text); drawList(); close();
-        if (cut) fill(resBox, h("div", { class: "note" }, "الملف كان أطول من ٣٠٠ ألف حرف فاتحفظ أول جزء بس."));
-        if (kindS.value !== "exam") gen("all");
-      } catch (e) {
-        const m = e.status === 409 ? "الملف ده (بنفس المحتوى) مترفوع قبل كده." : e.message === "scan" ? "مفيش نص اتقرى من الملف — غالبا صور مسكانة. الصق النص بدل الرفع." : e.message === "short" ? "النص قصير أوي (أقل من ١٠٠ حرف)." : e.message === "type" ? "النوع ده مش مدعوم. استخدم PDF أو Word أو نص." : e.message === "script" ? "مقدرتش أحمّل قارئ الملفات. جرّب لصق النص." : "حصلت مشكلة في الحفظ. جرّب تاني.";
-        fill(st, h("div", { class: "err" }, m)); save.disabled = false;
-      }
+      try { S.files = (await rest(`study_files?subject_id=eq.${encodeURIComponent(subject.id)}&select=id,name,kind,chars,created_at,part_no,part_label`)).sort(byPart); drawList(); } catch { /* هتتحدث مع أول تحميل */ }
+      save.disabled = false;
+      if (failed.length) fill(st, h("div", { class: "err" }, "فشل: " + failed.join("، ")));
+      else { close(); if (study) gen("all"); }
     });
   }
 
