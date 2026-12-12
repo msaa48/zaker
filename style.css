@@ -100,3 +100,15 @@ details.src blockquote{margin:6px 0 0;padding:8px 12px;border-inline-start:3px s
 .radio.on{border-color:var(--pri);background:var(--pri-s)}
 .radio small{display:block;color:var(--mute);direction:ltr;text-align:right}
 @media (min-width:720px){#sheet-root .back-d{align-items:center}#sheet-root .sheet{border-radius:22px}}
+/* شاشة المواد */
+.resume{margin-bottom:14px;text-align:center}
+.years{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:6px;scrollbar-width:none}
+.chip{flex:none;min-height:40px;padding:6px 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);font:600 14px Cairo,inherit;cursor:pointer}
+.chip.mine{border-color:var(--pri)}
+.chip[aria-selected=true]{background:var(--pri);border-color:var(--pri);color:#fff}
+.subject{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);padding:14px;margin-bottom:10px;color:var(--text);text-decoration:none}
+.subject:active{background:var(--pri-s)}
+.subject .ico{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:12px;background:var(--pri-s);font-size:22px}
+.subject .txt{flex:1;min-width:0;display:flex;flex-direction:column}
+.subject small{color:var(--mute);font-size:13px}
+.subject .go{color:var(--mute);font-size:28px}

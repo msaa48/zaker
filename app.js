@@ -102,31 +102,54 @@ async function homeView() {
   try { me = await rpc("zk_profile", { p_token: session().token }); if (!me) throw new Error("s"); }
   catch { fill(app, h("div", { class: "err" }, ERR.net)); return; }
   if (!me.faculty) return profileView();
-  const yr = h("select", {}, YEARS.map((y, i) => h("option", { value: String(i + 1) }, "الفرقة " + y + (i + 1 === me.year ? " (فرقتك)" : ""))));
-  yr.value = String(me.year);
-  const list = h("div"), add = h("div");
-  async function load() {
-    const y = Number(yr.value);
-    fill(list, h("div", { class: "spin" }, h("i"), "بحمّل المواد…")); fill(add);
-    try {
-      const rows = await rest(`study_subjects?year=eq.${y}&select=id,name&order=name`);
-      if (Number(yr.value) !== y) return;
-      fill(list, rows.length ? rows.map((r) => h("a", { class: "btn block", style: "margin-top:8px", href: "#/s/" + r.id }, r.name)) : h("div", { class: "empty" }, "مفيش مواد لسه."));
-    } catch { fill(list, h("div", { class: "err" }, ERR.net)); return; }
-    if (y !== me.year) return;
-    const name = h("input", { type: "text", placeholder: "اسم مادة جديدة", maxlength: "80", style: "margin-top:16px" }), msg = h("div");
+  let year = me.year;
+  const list = h("div"), add = h("div"), chips = h("div", { class: "years", role: "tablist" });
+  // آخر مادة كان فيها، للرجوع بضغطة
+  const last = store.get("zk_last", null);
+  const resume = last && h("a", { class: "btn pri block resume", href: "#/s/" + last.id }, "▶ متابعة المذاكرة: " + last.name);
+  const drawChips = () => {
+    fill(chips, YEARS.map((y, i) => h("button", { class: "chip" + (i + 1 === me.year ? " mine" : ""), role: "tab", "aria-selected": String(i + 1 === year), onclick: () => { year = i + 1; drawChips(); load(); } }, y + (i + 1 === me.year ? " ★" : ""))));
+    // الشريط بيتحرك لوحده لحد الفرقة المختارة
+    requestAnimationFrame(() => chips.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  };
+  // آخر نتيجة في اختبار الجاهزية لو موجودة
+  const score = (id) => { const t = store.get("zk_ready_" + id, []).slice(-1)[0]; return t ? " · آخر اختبار " + nf(t.pct) + "٪" : ""; };
+  const count = (n) => n === 0 ? "لسه مفيش ملفات" : n === 1 ? "ملف واحد" : n === 2 ? "ملفين" : n <= 10 ? nf(n) + " ملفات" : nf(n) + " ملف";
+  function addForm(y) {
+    const name = h("input", { type: "text", placeholder: "اسم المادة", maxlength: "80" }), msg = h("div");
     const go = h("button", { class: "btn pri block", style: "margin-top:8px", onclick: async () => {
-      if (name.value.trim().length < 2) return;
+      if (name.value.trim().length < 2) return fill(msg, h("div", { class: "err" }, "اكتب اسم المادة."));
       go.disabled = true;
       try {
         const [row] = await rest("study_subjects", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ faculty: me.faculty, year: y, name: name.value.trim() }) });
         location.hash = "#/s/" + row.id;
       } catch (e) { fill(msg, h("div", { class: "err" }, e.status === 409 ? "المادة دي موجودة بالفعل." : "معرفتش أضيف المادة.")); go.disabled = false; }
     } }, "＋ أضف المادة");
-    fill(add, name, go, msg);
+    const box = h("div", { class: "card", style: "display:none" }, name, go, msg);
+    const open = () => { box.style.display = ""; toggle.style.display = "none"; name.focus(); };
+    const toggle = h("button", { class: "btn block", onclick: open }, "＋ مادة جديدة");
+    return { nodes: [toggle, box], open };
   }
-  yr.addEventListener("change", load);
-  fill(app, h("h1", {}, "موادك"), h("p", { class: "lead" }, me.faculty), h("div", { class: "card" }, yr, list, add));
+  async function load() {
+    const y = year;
+    fill(list, h("div", { class: "spin" }, h("i"), "بحمّل المواد…")); fill(add);
+    let rows, files = [];
+    try {
+      rows = await rest(`study_subjects?year=eq.${y}&select=id,name&order=name`);
+      // عدد الملفات معلومة إضافية، لو فشلت الكروت تظهر من غيرها
+      if (rows.length) files = await rest(`study_files?subject_id=in.(${rows.map((r) => r.id).join(",")})&select=subject_id`).catch(() => null);
+    } catch { if (year === y) fill(list, h("div", { class: "err" }, ERR.net)); return; }
+    if (year !== y) return;
+    const form = y === me.year ? addForm(y) : null;
+    fill(list, rows.length ? rows.map((r) => h("a", { class: "subject", href: "#/s/" + r.id },
+      h("span", { class: "ico" }, "📘"),
+      h("span", { class: "txt" }, h("b", {}, r.name), h("small", {}, (files ? count(files.filter((f) => f.subject_id === r.id).length) : "") + score(r.id))),
+      h("span", { class: "go" }, "‹")))
+      : h("div", { class: "empty" }, form ? h("div", {}, "ضيف أول مادة وارفع ملفاتها.", h("button", { class: "btn pri block", style: "margin-top:12px", onclick: () => form.open() }, "＋ ضيف أول مادة")) : "مفيش مواد في الفرقة دي لسه."));
+    if (form) { fill(add, form.nodes); if (!rows.length) form.nodes[0].style.display = "none"; }
+  }
+  fill(app, h("h1", {}, "موادك"), h("p", { class: "lead" }, me.faculty + " · الفرقة " + (YEARS[me.year - 1] || me.year)), resume, chips, list, add);
+  drawChips();
   load();
 }
 function profileView() {
@@ -258,6 +281,7 @@ async function subjectView(id) {
     fill(app, h("a", { class: "back", href: "#/" }, "→ رجوع"), h("div", { class: "err" }, "المادة مش موجودة أو في مشكلة اتصال."));
     return;
   }
+  store.set("zk_last", { id: subject.id, name: subject.name });
   const S = { files, sel: new Set(files.map((f) => f.id)), content: new Map(), busy: false, tab: "summary", res: {} };
   document.title = subject.name + " — ذاكر";
 
