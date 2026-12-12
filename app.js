@@ -268,7 +268,14 @@ async function subjectView(id) {
         : h("div", { class: "empty" }, "لسه محدش رفع حاجة للمادة دي. كن أول واحد 👆"));
   }
   const selFiles = () => S.files.filter((f) => S.sel.has(f.id));
-  const key = (task) => "zk_r_" + task + "_" + hash(selFiles().map((f) => f.id + ":" + f.chars).sort().join("|"));
+  const counts = () => ({ summary: 10, cards: 10, quiz: 5, ...store.get("zk_counts", {}) });
+  const key = (task) => { const c = counts(), extra = task === "all" && (c.summary !== 10 || c.cards !== 10 || c.quiz !== 5) ? "_" + [c.summary, c.cards, c.quiz].join("-") : ""; return "zk_r_" + task + "_" + hash(selFiles().map((f) => f.id + ":" + f.chars).sort().join("|")) + extra; };
+  const picker = (k, label, list) => {
+    const sel = h("select", {}, list.map((n) => h("option", { value: String(n) }, nf(n))));
+    sel.value = String(counts()[k]);
+    sel.addEventListener("change", () => { store.set("zk_counts", { ...counts(), [k]: Number(sel.value) }); showCached(); });
+    return h("div", {}, h("label", {}, label), sel);
+  };
 
   async function getContent() {
     const need = selFiles().filter((f) => !S.content.has(f.id));
@@ -290,7 +297,7 @@ async function subjectView(id) {
     show(task, { loading: true });
     try {
       const files = await getContent();
-      const r = await fetch(FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "study", action: task, files, model: store.get("zk_model", "") }) });
+      const r = await fetch(task === "all" ? SB + "/functions/v1/study-gen" : FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "study", action: task, files, model: store.get("zk_model", ""), counts: counts() }) });
       const j = await r.json().catch(() => ({}));
       if (!j.ok) { show(task, { error: ERR[j.error] || ERR.net }); }
       else { store.set(k, j); show(task, j); }
@@ -528,7 +535,7 @@ async function subjectView(id) {
   bPanic.addEventListener("click", () => gen("panic"));
   bPlan.addEventListener("click", () => gen("plan3"));
   fill(app, h("a", { class: "back", href: "#/" }, "→ تغيير المادة"), h("h1", {}, subject.name), h("p", { class: "crumbs" }, subject.faculty + " · الفرقة " + (YEARS[subject.year - 1] || subject.year)),
-    listBox, h("div", { class: "cta" }, bAll, h("div", { class: "two" }, bPanic, bPlan)), resBox);
+    listBox, h("div", { class: "card" }, h("h3", { style: "margin:0" }, "عايز قد إيه؟"), picker("summary", "نقاط الملخص", [6, 10, 20]), picker("cards", "البطاقات", [5, 10, 20, 30]), picker("quiz", "أسئلة الامتحان", [5, 10, 20])), h("div", { class: "cta" }, bAll, h("div", { class: "two" }, bPanic, bPlan)), resBox);
   drawList(); showCached();
 }
 
