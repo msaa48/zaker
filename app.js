@@ -160,10 +160,12 @@ async function fileType(file) {
   return ["txt", "md", "csv"].includes(ext) || file.type.startsWith("text/") ? "txt" : ext;
 }
 const MAX_PAGES = 60;
+let ocrOwner = false; // السيرفر بيقول لو ده حساب المالك (من غير حد صفحات)
 async function ocr(images) {
   const r = await fetch(SB + "/functions/v1/ocr", { method: "POST", headers: zkHead(), body: JSON.stringify({ images }) });
   const j = await r.json().catch(() => ({}));
   if (!j.ok) throw new Error(j.error === "rate" ? "طلبات كتير، استنى ١٠ دقايق" : j.error === "auth" ? ERR.auth : j.error === "limit" ? ERR.limit : j.error === "nokey" ? "مفيش مفتاح Gemini لقراءة الصور" : "قراءة الصور فشلت، جرّب تاني");
+  ocrOwner = !!j.owner;
   return j.text;
 }
 function toJpeg(src, w, h0) {
@@ -188,8 +190,12 @@ async function extractText(file, note = () => {}) {
     const plain = out.join("\n\n");
     if (plain.replace(/\s/g, "").length >= Math.max(100, pdf.numPages * 30)) return plain;
     // PDF مصوّر: نحوّل الصفحات لصور ونقراها ٤ صفحات في المرة
-    const n = Math.min(pdf.numPages, MAX_PAGES), texts = [];
+    // كل دفعة بتتحفظ على الموبايل، فلو وقفت ترفع نفس الملف وتكمّل من مكانك
+    const ck = "zk_ocr:" + hash(file.name + "|" + file.size + "|" + file.lastModified);
+    const done = store.get(ck, {}), texts = [];
+    let n = Math.min(pdf.numPages, MAX_PAGES);
     for (let i = 1; i <= n; i += 4) {
+      if (done[i] && i + 3 <= pdf.numPages) { texts.push(done[i].t); if (done[i].o) n = pdf.numPages; continue; }
       note("صفحات مصوّرة: بقرا " + nf(i) + " من " + nf(n) + "…");
       const imgs = [];
       for (let p = i; p < i + 4 && p <= n; p++) {
@@ -199,7 +205,11 @@ async function extractText(file, note = () => {}) {
         await pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
         imgs.push(toJpeg(c, c.width, c.height));
       }
-      texts.push(await ocr(imgs));
+      const t = await ocr(imgs);
+      texts.push(t);
+      if (ocrOwner) n = pdf.numPages; // المالك: الملف كله
+      done[i] = { t, o: ocrOwner };
+      store.set(ck, done);
     }
     if (pdf.numPages > n) note("اتقرا أول " + nf(n) + " صفحة بس. قسّم الملف وارفع الباقي.");
     return texts.join("\n\n");
