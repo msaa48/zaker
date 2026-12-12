@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>إعداد مفتاحك — ذاكر</title>
+<style>
+  :root{color-scheme:light;--bg:#f3f6f5;--ink:#14211f;--box:#fff;--line:#c8d5d2;--go:#0b6e63}
+  @media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101817;--ink:#e7efed;--box:#182422;--line:#31423f;--go:#3fbfae}}
+  body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.9 system-ui,sans-serif}
+  main{max-width:560px;margin:auto}
+  h1,h2{font-size:1.3rem}
+  button,.link{display:block;box-sizing:border-box;width:100%;margin:10px 0;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--box);color:var(--ink);font:inherit;text-align:center;text-decoration:none}
+  .main{background:var(--go);border-color:var(--go);color:var(--bg);font-weight:700}
+  button:disabled{opacity:.45}
+  img{max-width:100%;border:1px solid var(--line);border-radius:10px}
+  label{display:flex;gap:8px;margin:12px 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+// المزوّدين: البنود من مراجعة ١٢ ديسمبر ٢٠٢٦، وبتتغير فلازم تتراجع
+// صور الخطوات: ارفعها في مجلد guide بالاسم المكتوب، مثلا guide/groq-1.png
+const P = {
+  groq: { name: 'Groq', url: 'https://console.groq.com/keys', terms: ['ممنوع التحايل على حدود الخطة المجانية.', 'ممنوع تأجير أو بيع مفتاحك.'], tos: 'https://groq.com/terms-of-use' },
+  gemini: { name: 'Google Gemini', url: 'https://aistudio.google.com/apikey', terms: ['لازم يكون سنك ١٨ سنة أو أكتر.', 'في الخطة المجانية جوجل بتستخدم المحتوى في التحسين، وممكن مراجعين بشر يشوفوه.', 'ما تبعتش أي بيانات شخصية أو حساسة.'], tos: 'https://ai.google.dev/gemini-api/terms' },
+  openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/settings/keys', terms: ['لازم يكون سنك ١٨ سنة أو أكتر.', 'بعض الموديلات المجانية ممكن تتدرب على اللي بتبعته.'], tos: 'https://openrouter.ai/terms' }
+};
+const steps = [
+  ['افتح الموقع واعمل حسابك', 'اضغط الزرار وسجّل بإيميلك إنت. إحنا مش بنطلب باسورد ولا رقم تليفون.'],
+  ['اعمل مفتاح جديد', 'في صفحة المفاتيح اختار إنشاء مفتاح (Create API key) وسمّيه zaker.'],
+  ['انسخ المفتاح واحفظه', 'المفتاح زي الباسورد: ما تبعتهوش لحد. استقبال المفتاح في ذاكر لسه ما اتفعّلش.']
+];
+const app = document.getElementById('app');
+function el(tag, text, props = {}) { const e = Object.assign(document.createElement(tag), props); e.textContent = text; return e; }
+function show(...nodes) { app.replaceChildren(...nodes); scrollTo(0, 0); }
+
+function home() {
+  show(el('h1', 'اختار المزوّد'), el('p', 'هتعمل مفتاحك بنفسك، ومفتاحك ليك لوحدك.'),
+    ...Object.keys(P).map(k => el('button', P[k].name, { onclick: () => terms(k) })));
+}
+function terms(k) {
+  const p = P[k], box = el('input', '', { type: 'checkbox' }), label = el('label', '');
+  const go = el('button', 'موافق، ابدأ الخطوات', { className: 'main', disabled: true, onclick: () => step(k, 0) });
+  box.onchange = () => go.disabled = !box.checked;
+  label.append(box, el('span', 'قريت البنود وفتحت الشروط الكاملة وموافق'));
+  show(el('h2', 'بنود ' + p.name),
+    ...p.terms.map(t => el('p', t)),
+    el('p', 'ملفاتك اللي هتتبعت بمفتاحك هتروح للمزوّد تحت سياسته هو.'),
+    el('a', 'اقرا الشروط الكاملة', { className: 'link', href: p.tos, target: '_blank', rel: 'noopener' }),
+    label, go, el('button', 'رجوع', { onclick: home }));
+}
+function step(k, i) {
+  const p = P[k], [title, text] = steps[i];
+  const img = el('img', '', { alt: title, src: `guide/${k}-${i + 1}.png` });
+  img.onerror = () => img.replaceWith(el('p', '(صورة الخطوة هتتضاف هنا)'));
+  show(el('h2', `خطوة ${i + 1} من ${steps.length}: ${title}`), el('p', text), img,
+    ...(i < 2 ? [el('a', 'افتح ' + p.name, { className: 'link', href: p.url, target: '_blank', rel: 'noopener' })] : []),
+    el('button', i < steps.length - 1 ? 'عملتها، اللي بعدها' : 'خلصت', { className: 'main', onclick: () => i < steps.length - 1 ? step(k, i + 1) : home() }),
+    el('button', 'رجوع', { onclick: () => i ? step(k, i - 1) : terms(k) }));
+}
+home();
+</script>
+</body>
+</html>
