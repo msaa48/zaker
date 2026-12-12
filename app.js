@@ -102,6 +102,8 @@ async function homeView() {
   try { me = await rpc("zk_profile", { p_token: session().token }); if (!me) throw new Error("s"); }
   catch { fill(app, h("div", { class: "err" }, ERR.net)); return; }
   if (!me.faculty) return profileView();
+  // تصفح باقي الفرق حاليا لحساب المالك بس. لو الفحص فشل ما يظهرش
+  const owner = !!(await rpc("zk_need_key", { p_token: session().token }).catch(() => null))?.owner;
   let year = me.year;
   const list = h("div"), add = h("div"), chips = h("div", { class: "years", role: "tablist" });
   // آخر مادة كان فيها، للرجوع بضغطة
@@ -148,9 +150,9 @@ async function homeView() {
       : h("div", { class: "empty" }, form ? h("div", {}, "ضيف أول مادة وارفع ملفاتها.", h("button", { class: "btn pri block", style: "margin-top:12px", onclick: () => form.open() }, "＋ ضيف أول مادة")) : "مفيش مواد في الفرقة دي لسه."));
     if (form) { fill(add, form.nodes); if (!rows.length) form.nodes[0].style.display = "none"; }
   }
-  // الطالب بيشوف فرقته بس. باقي الفرق ورا رابط صغير في الآخر عشان ما يتشتتش
+  // الطالب بيشوف فرقته بس عشان ما يتشتتش، والمالك عنده رابط صغير لباقي الفرق
   chips.style.display = "none";
-  const other = h("button", { class: "linklike", onclick: () => {
+  const other = owner && h("button", { class: "linklike", onclick: () => {
     const show = chips.style.display === "none";
     chips.style.display = show ? "" : "none";
     other.textContent = show ? "رجوع لفرقتي" : "تصفّح مواد فرق تانية";
