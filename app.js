@@ -191,7 +191,7 @@ async function extractText(file, note = () => {}) {
     if (plain.replace(/\s/g, "").length >= Math.max(100, pdf.numPages * 30)) return plain;
     // PDF مصوّر: نحوّل الصفحات لصور ونقراها ٤ صفحات في المرة
     // كل دفعة بتتحفظ على الموبايل، فلو وقفت ترفع نفس الملف وتكمّل من مكانك
-    const ck = "zk_ocr:" + hash(file.name + "|" + file.size + "|" + file.lastModified);
+    const ck = "ocrc:" + hash(file.name + "|" + file.size + "|" + file.lastModified);
     const done = store.get(ck, {}), texts = [];
     let n = Math.min(pdf.numPages, MAX_PAGES);
     for (let i = 1; i <= n; i += 4) {
