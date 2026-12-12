@@ -44,7 +44,7 @@ const hash = (s) => { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x <
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 async function rest(path, opt = {}) {
-  const r = await fetch(SB + "/rest/v1/" + path, { ...opt, headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json", ...(opt.headers || {}) } });
+  const r = await fetch(SB + "/rest/v1/" + path, { ...opt, headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json", ...(store.get("zk_auth", null) ? { "x-zk-token": store.get("zk_auth", null).token } : {}), ...(opt.headers || {}) } });
   if (!r.ok) { const e = new Error("rest " + r.status); e.status = r.status; throw e; }
   return r.status === 204 ? null : r.json();
 }
@@ -90,59 +90,53 @@ $("#gear").addEventListener("click", () => {
 // ---------- الرئيسية ----------
 async function homeView() {
   const app = $("#app");
-  const last = store.get("zk_sel", {});
-  const fac = h("select", { id: "fac" }, h("option", { value: "" }, "اختار الكلية أو المعهد"), h("optgroup", { label: "الكليات" }, FACULTIES.map((f) => h("option", { value: f }, f))), h("optgroup", { label: "معاهد الكوثر" }, INSTITUTES.map((f) => h("option", { value: f }, f))), h("option", { value: "__other" }, "كلية أو معهد تاني…"));
-  const facOther = h("input", { type: "text", placeholder: "اكتب اسم الكلية أو المعهد", maxlength: "60", style: "display:none;margin-top:8px" });
-  const yr = h("select", { id: "yr" }, h("option", { value: "" }, "اختار الفرقة"), YEARS.map((y, i) => h("option", { value: String(i + 1) }, "الفرقة " + y)));
-  const sub = h("select", { id: "sub", disabled: true }, h("option", { value: "" }, "اختار الكلية والفرقة الأول"));
-  const newName = h("input", { type: "text", placeholder: "اسم المادة الجديدة", maxlength: "80", style: "display:none;margin-top:8px" });
-  const go = h("button", { class: "btn pri block", disabled: true, style: "margin-top:16px" }, "ادخل على المادة");
-  const msg = h("div");
-  const faculty = () => (fac.value === "__other" ? facOther.value.trim() : fac.value);
-
-  async function loadSubjects() {
-    const f = faculty(), y = yr.value;
-    newName.style.display = "none"; go.disabled = true; fill(msg);
-    if (f.length < 2 || !y) { sub.disabled = true; fill(sub, h("option", { value: "" }, "اختار الكلية والفرقة الأول")); return; }
-    sub.disabled = true; fill(sub, h("option", { value: "" }, "بحمّل المواد…"));
+  fill(app, h("div", { class: "spin" }, h("i"), "بحمّل…"));
+  let me;
+  try { me = await rpc("zk_profile", { p_token: session().token }); if (!me) throw new Error("s"); }
+  catch { fill(app, h("div", { class: "err" }, ERR.net)); return; }
+  if (!me.faculty) return profileView();
+  const yr = h("select", {}, YEARS.map((y, i) => h("option", { value: String(i + 1) }, "الفرقة " + y + (i + 1 === me.year ? " (فرقتك)" : ""))));
+  yr.value = String(me.year);
+  const list = h("div"), add = h("div");
+  async function load() {
+    const y = Number(yr.value);
+    fill(list, h("div", { class: "spin" }, h("i"), "بحمّل المواد…")); fill(add);
     try {
-      const rows = await rest(`study_subjects?faculty=eq.${encodeURIComponent(f)}&year=eq.${y}&select=id,name&order=name`);
-      if (faculty() !== f || yr.value !== y) return;
-      fill(sub, h("option", { value: "" }, rows.length ? "اختار المادة" : "مفيش مواد لسه — ضيف أول مادة"), rows.map((r) => h("option", { value: r.id }, r.name)), h("option", { value: "__new" }, "＋ مادة جديدة…"));
-      sub.disabled = false;
-    } catch { fill(sub, h("option", { value: "" }, "تعذّر التحميل")); fill(msg, h("div", { class: "err" }, ERR.net)); }
+      const rows = await rest(`study_subjects?year=eq.${y}&select=id,name&order=name`);
+      if (Number(yr.value) !== y) return;
+      fill(list, rows.length ? rows.map((r) => h("a", { class: "btn block", style: "margin-top:8px", href: "#/s/" + r.id }, r.name)) : h("div", { class: "empty" }, "مفيش مواد لسه."));
+    } catch { fill(list, h("div", { class: "err" }, ERR.net)); return; }
+    if (y !== me.year) return;
+    const name = h("input", { type: "text", placeholder: "اسم مادة جديدة", maxlength: "80", style: "margin-top:16px" }), msg = h("div");
+    const go = h("button", { class: "btn pri block", style: "margin-top:8px", onclick: async () => {
+      if (name.value.trim().length < 2) return;
+      go.disabled = true;
+      try {
+        const [row] = await rest("study_subjects", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ faculty: me.faculty, year: y, name: name.value.trim() }) });
+        location.hash = "#/s/" + row.id;
+      } catch (e) { fill(msg, h("div", { class: "err" }, e.status === 409 ? "المادة دي موجودة بالفعل." : "معرفتش أضيف المادة.")); go.disabled = false; }
+    } }, "＋ أضف المادة");
+    fill(add, name, go, msg);
   }
-  const upd = () => { newName.style.display = sub.value === "__new" ? "block" : "none"; go.disabled = !(sub.value && (sub.value !== "__new" || newName.value.trim().length >= 2)); };
-  fac.addEventListener("change", () => { facOther.style.display = fac.value === "__other" ? "block" : "none"; loadSubjects(); });
-  facOther.addEventListener("change", loadSubjects);
-  yr.addEventListener("change", loadSubjects);
-  sub.addEventListener("change", upd);
-  newName.addEventListener("input", upd);
-  go.addEventListener("click", async () => {
-    const f = faculty(), y = Number(yr.value);
-    store.set("zk_sel", { fac: fac.value, other: facOther.value, yr: yr.value });
-    if (sub.value !== "__new") { location.hash = "#/s/" + sub.value; return; }
-    go.disabled = true; fill(msg);
-    const name = newName.value.trim();
-    try {
-      const [row] = await rest("study_subjects", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ faculty: f, year: y, name }) });
-      location.hash = "#/s/" + row.id;
-    } catch (e) {
-      if (e.status === 409) { // موجودة قبل كده
-        const rows = await rest(`study_subjects?faculty=eq.${encodeURIComponent(f)}&year=eq.${y}&name=eq.${encodeURIComponent(name)}&select=id`).catch(() => []);
-        if (rows[0]) { location.hash = "#/s/" + rows[0].id; return; }
-      }
-      fill(msg, h("div", { class: "err" }, "معرفتش أضيف المادة. جرّب تاني.")); go.disabled = false;
-    }
-  });
-
-  fill(app, 
-    h("h1", {}, "كل مذاكرتك في مكان واحد"),
-    h("p", { class: "lead" }, "اختار كليتك وفرقتك ومادتك، وهتلاقي المنهج والملفات اللي اترفعت. ارفع المنهج واطلع منه ملخص وبطاقات وامتحان وخريطة ذهنية."),
-    h("div", { class: "card" }, h("label", { for: "fac" }, "الكلية / المعهد"), fac, facOther, h("label", { for: "yr" }, "الفرقة"), yr, h("label", { for: "sub" }, "المادة"), sub, newName, go, msg));
-  if (last.fac) { fac.value = last.fac; if (last.fac === "__other") { facOther.style.display = "block"; facOther.value = last.other || ""; } }
-  if (last.yr) yr.value = last.yr;
-  if (fac.value && yr.value) loadSubjects();
+  yr.addEventListener("change", load);
+  fill(app, h("h1", {}, "موادك"), h("p", { class: "lead" }, me.faculty), h("div", { class: "card" }, yr, list, add));
+  load();
+}
+function profileView() {
+  const fac = h("select", {}, h("option", { value: "" }, "اختار الكلية أو المعهد"), h("optgroup", { label: "الكليات" }, FACULTIES.map((f) => h("option", { value: f }, f))), h("optgroup", { label: "معاهد الكوثر" }, INSTITUTES.map((f) => h("option", { value: f }, f))), h("option", { value: "__other" }, "كلية أو معهد تاني…"));
+  const other = h("input", { type: "text", maxlength: "60", placeholder: "اكتب الاسم بالكامل", style: "display:none;margin-top:8px" });
+  const yr = h("select", {}, h("option", { value: "" }, "اختار الفرقة"), YEARS.map((y, i) => h("option", { value: String(i + 1) }, "الفرقة " + y)));
+  const msg = h("div"); let sure = false;
+  fac.addEventListener("change", () => { other.style.display = fac.value === "__other" ? "block" : "none"; sure = false; });
+  const go = h("button", { class: "btn pri block", style: "margin-top:16px", onclick: async () => {
+    const f = fac.value === "__other" ? other.value.trim() : fac.value;
+    if (f.length < 2 || !yr.value) return fill(msg, h("div", { class: "err" }, "اختار الكلية والفرقة."));
+    if (!sure) { sure = true; return fill(msg, h("div", { class: "note" }, "متأكد؟ " + f + " — الفرقة " + YEARS[yr.value - 1] + ". مش هتقدر تغيّرها بعد كده. دوس تاني للتأكيد.")); }
+    try { await rpc("zk_profile", { p_token: session().token, p_faculty: f, p_year: Number(yr.value) }); homeView(); }
+    catch { fill(msg, h("div", { class: "err" }, ERR.net)); }
+  } }, "تأكيد");
+  yr.addEventListener("change", () => { sure = false; });
+  fill($("#app"), h("h1", {}, "بياناتك الدراسية"), h("div", { class: "card" }, fac, other, yr, msg, go));
 }
 
 // ---------- استخراج النص من الملفات ----------
@@ -430,6 +424,35 @@ async function subjectView(id) {
       copyBtn(j.data.days.map((d) => "اليوم " + d.d + (d.title ? " — " + d.title : "") + "\n" + d.topics.map((t) => "• " + t.t).join("\n")).join("\n\n")), metaNotes(j));
   }
 
+  // ----- اختبار الجاهزية: من غير تصحيح أثناء الحل -----
+  function readiness() {
+    const box = h("div"), k = "zk_ready_" + subject.id, scope = hash(selFiles().map((f) => f.id).sort().join("|"));
+    const tries = () => store.get(k, []).filter((t) => t.scope === scope);
+    const qs = shuffle(S.res.all?.data?.quiz || []).slice(0, 20);
+    const status = () => {
+      const t = tries(), last = t.slice(-2);
+      const ready = last.length === 2 && last.every((x) => x.pct >= 80) && last[0].set !== last[1].set && selFiles().length === S.files.length;
+      return h("div", { class: ready ? "ok-note" : "note" }, ready ? "✅ انت جاهز للامتحان في الملفات المرفوعة" : "لسه: محتاج ٨٠٪ أو أكتر في اختبارين ورا بعض بأسئلة مختلفة، وكل ملفات المادة متعلّمة.",
+        t.length ? h("div", {}, "آخر نتايجك: " + t.slice(-5).map((x) => nf(x.pct) + "٪").join("، ")) : null);
+    };
+    openSheet("🎯 اختبار الجاهزية", box);
+    if (qs.length < 10) return fill(box, status(), h("div", { class: "note" }, "محتاج ١٠ أسئلة على الأقل: اختار ٢٠ سؤال ودوس «طلّع الملخص…» وبعدين ارجع هنا."));
+    let i = 0; const wrong = [];
+    const draw = () => {
+      if (i >= qs.length) {
+        const pct = Math.round(((qs.length - wrong.length) / qs.length) * 100);
+        store.set(k, [...store.get(k, []), { at: Date.now(), scope, set: hash(qs.map((q) => q.s).sort().join("|")), pct, wrong: wrong.map((q) => q.s) }].slice(-20));
+        return fill(box, h("div", { class: "score" }, h("b", {}, nf(pct) + "٪")), status(),
+          wrong.length ? [h("h3", {}, "راجع دول"), wrong.map((q) => h("div", { class: "item" }, h("div", { class: "t" }, q.s), h("div", {}, "الصح: " + q.o[q.a]), h("div", { class: "meta-line" }, q.q)))] : null,
+          h("div", { class: "meta-line" }, "للاختبار الجاي دوس «إعادة التوليد» عشان تجيلك أسئلة جديدة."));
+      }
+      const q = qs[i];
+      fill(box, h("div", { class: "prog" }, h("span", {}, "سؤال " + nf(i + 1) + " من " + nf(qs.length))), h("h3", {}, q.s),
+        shuffle(q.o.map((t, ix) => ({ t, ok: ix === q.a }))).map((o) => h("button", { class: "opt", onclick: () => { if (!o.ok) wrong.push(q); i++; draw(); } }, o.t)));
+    };
+    fill(box, status(), h("button", { class: "btn pri block", onclick: draw }, "ابدأ (" + nf(qs.length) + " سؤال)"));
+  }
+
   // ----- رفع -----
   async function classify(filename, text) {
     const g = guessPart(filename, text);
@@ -535,7 +558,7 @@ async function subjectView(id) {
   bPanic.addEventListener("click", () => gen("panic"));
   bPlan.addEventListener("click", () => gen("plan3"));
   fill(app, h("a", { class: "back", href: "#/" }, "→ تغيير المادة"), h("h1", {}, subject.name), h("p", { class: "crumbs" }, subject.faculty + " · الفرقة " + (YEARS[subject.year - 1] || subject.year)),
-    listBox, h("div", { class: "card" }, h("h3", { style: "margin:0" }, "عايز قد إيه؟"), picker("summary", "نقاط الملخص", [6, 10, 20]), picker("cards", "البطاقات", [5, 10, 20, 30]), picker("quiz", "أسئلة الامتحان", [5, 10, 20])), h("div", { class: "cta" }, bAll, h("div", { class: "two" }, bPanic, bPlan)), resBox);
+    listBox, h("div", { class: "card" }, h("h3", { style: "margin:0" }, "عايز قد إيه؟"), picker("summary", "نقاط الملخص", [6, 10, 20]), picker("cards", "البطاقات", [5, 10, 20, 30]), picker("quiz", "أسئلة الامتحان", [5, 10, 20])), h("div", { class: "cta" }, h("button", { class: "btn block", onclick: readiness }, "🎯 اختبار الجاهزية"), bAll, h("div", { class: "two" }, bPanic, bPlan)), resBox);
   drawList(); showCached();
 }
 
