@@ -744,17 +744,37 @@ function authView() {
   try { resume = sessionStorage.getItem("zk_signup") === "1"; } catch { /* ignore */ }
   if (resume) { mode(true); startKeys(); }
 }
+// لينك الضيوف: #g/<كود>. الكود هو اسم حساب مشترك مش مكتوب في الريبو، وكلمة السر بتتأكد على السيرفر
+const guestCode = () => (location.hash.match(/^#\/g\/(g-[0-9a-z]{8,28})$/i) || [])[1];
+function guestView(code) {
+  $("#sheet-root").replaceChildren();
+  const pin = h("input", { type: "password", inputmode: "numeric", maxlength: "12", autocomplete: "off" });
+  const msg = h("div"), go = h("button", { class: "btn pri block", style: "margin-top:16px" }, "ادخل");
+  go.addEventListener("click", async () => {
+    go.disabled = true; fill(msg);
+    const p = pin.value.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660);
+    try {
+      const r = await rpc("zk_auth", { p_user: code, p_pin: p, p_new: false });
+      if (r.error) fill(msg, h("div", { class: "err" }, { format: "كلمة السر غلط.", wrong: "كلمة السر غلط.", locked: "محاولات غلط كتير. جرّب بعد ربع ساعة." }[r.error] || ERR.net));
+      else { wipeLocal(); localStorage.setItem("zk_auth", JSON.stringify(r)); await pull(r.token); showUser(); location.hash = "#/"; return; }
+    } catch { fill(msg, h("div", { class: "err" }, ERR.net)); }
+    go.disabled = false;
+  });
+  fill($("#app"), h("h1", {}, "أهلا بيك في ذاكر"), h("p", { class: "lead" }, "اكتب كلمة السر عشان تدخل."),
+    h("div", { class: "card" }, h("label", {}, "كلمة السر"), pin, msg, go));
+}
+const entry = () => (session() ? route() : guestCode() ? guestView(guestCode()) : authView());
 function showUser() {
   $("#logout")?.remove();
   const t = session(); if (!t) return;
   $("#gear").before(h("button", { id: "logout", class: "btn sm", style: "margin-inline-start:auto", onclick: async () => {
     await rpc("zk_logout", { p_token: t.token }).catch(() => {}); wipeLocal(); showUser(); location.hash = "#/"; route();
-  } }, t.username + " · خروج"));
+  } }, (t.username.startsWith("g-") ? "ضيف" : t.username) + " · خروج"));
 }
-window.addEventListener("hashchange", () => (session() ? route() : authView()));
+window.addEventListener("hashchange", entry);
 (async () => {
   const t = session();
   if (t && !(await pull(t.token).catch(() => true))) wipeLocal();
   showUser();
-  session() ? route() : authView();
+  entry();
 })();
