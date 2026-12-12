@@ -586,40 +586,62 @@ async function route() {
   if (t && keyOk !== t.token) {
     // لو الفحص فشل (نت مثلا) ما نقفلش الموقع
     const st = await keyApi({ action: "status" }).catch(() => null);
-    if (st && st.need) return keyView();
+    if (st && st.need) return keyView(async (keys) => {
+      const r = await keyApi({ action: "save", keys, adult: true });
+      if (!r.ok) return r.error;
+      keyOk = session().token; route();
+    });
     if (st && st.ok) keyOk = t.token;
   }
   showRoute();
 }
-function keyView() {
+// خطوات المفاتيح: Gemini إجباري، والباقي احتياطي اختياري
+const KEY_STEPS = [
+  { id: "gemini", name: "Gemini", must: true, url: "https://aistudio.google.com/apikey", how: "ادخل بحساب جوجل، دوس Create API key، وانسخ المفتاح." },
+  { id: "groq", name: "Groq", url: "https://console.groq.com/keys", how: "اعمل حساب، دوس Create API Key، وانسخ المفتاح." },
+  { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/settings/keys", how: "اعمل حساب، دوس Create Key، وانسخ المفتاح." },
+];
+const KEY_ERR = { format: "الصق المفتاح كامل.", bad_key: "المفتاح ده مش شغال، اعمل واحد جديد.", auth: "اخرج وادخل تاني.", age: "لازم تأكد سنك." };
+function keyView(submit) {
   $("#sheet-root").replaceChildren();
-  const age = h("input", { type: "checkbox" });
-  const key = h("input", { type: "password", autocomplete: "off", placeholder: "gsk_..." });
-  const msg = h("div"), go = h("button", { class: "btn pri block", style: "margin-top:12px" }, "احفظ وكمّل");
-  const fail = (t) => fill(msg, h("div", { class: "err" }, t));
-  const done = () => { keyOk = session().token; route(); };
-  go.addEventListener("click", async () => {
-    if (!age.checked) return fail("لازم تأكد إن سنك ١٨ سنة أو أكتر.");
-    go.disabled = true; fill(msg);
-    try {
-      const r = await keyApi({ action: "save", key: key.value, adult: true });
-      if (r.ok) return done();
-      fail({ format: "المفتاح لازم يبدأ بـ gsk_ ويتلصق كامل.", bad_key: "المفتاح ده مش شغال، اعمل واحد جديد.", auth: "اخرج وادخل تاني." }[r.error] || ERR.net);
-    } catch { fail(ERR.net); }
-    go.disabled = false;
-  });
-  const minor = h("button", { class: "btn block", style: "margin-top:8px", onclick: async () => {
-    const r = await keyApi({ action: "minor" }).catch(() => null);
-    r && r.ok ? done() : fail(ERR.net);
-  } }, "أنا أصغر من ١٨");
-  fill($("#app"), h("h1", {}, "خطوة واحدة وتبدأ"),
-    h("p", { class: "lead" }, "محتاجين مفتاح Groq بتاعك (كود مجاني بيشغّل الذكاء الاصطناعي من حسابك)."),
-    h("div", { class: "card" },
-      h("a", { href: "keys.html", target: "_blank" }, "إزاي أطلّع المفتاح؟"),
-      h("label", {}, "المفتاح"), key,
-      h("div", { class: "meta-line" }, "المفتاح بيتحفظ مشفّر على السيرفر. النص اللي بتولّد منه بيتبعت لـ Groq تحت سياسته."),
-      h("label", {}, age, " سني ١٨ سنة أو أكتر وموافق على شروط Groq"),
-      msg, go, minor));
+  const keys = {};
+  const next = (i) => {
+    window.scrollTo(0, 0);
+    const k = KEY_STEPS[i], msg = h("div");
+    const fail = (e) => fill(msg, h("div", { class: "err" }, KEY_ERR[e] || ERR.net));
+    const age = h("input", { type: "checkbox" });
+    const inp = h("input", { type: "password", autocomplete: "off" });
+    const go = h("button", { class: "btn pri block", style: "margin-top:12px" }, "جرّب وكمّل");
+    const forward = async () => {
+      if (i + 1 < KEY_STEPS.length) return next(i + 1);
+      go.disabled = true;
+      const e = await submit(keys).catch(() => "net");
+      if (e) { go.disabled = false; fail(e); }
+    };
+    go.addEventListener("click", async () => {
+      go.disabled = true; fill(msg);
+      const v = inp.value.trim();
+      const r = await keyApi({ action: "check", provider: k.id, key: v }).catch(() => ({}));
+      go.disabled = false;
+      if (!r.ok) return fail(r.error);
+      keys[k.id] = v; forward();
+    });
+    const card = h("div", { class: "card" },
+      h("p", {}, k.how),
+      h("a", { class: "btn block", href: k.url, target: "_blank", rel: "noopener" }, "افتح صفحة المفتاح"),
+      h("label", {}, "الصق المفتاح هنا"), inp, msg, go,
+      !k.must && h("button", { class: "btn block", style: "margin-top:8px", onclick: () => { delete keys[k.id]; forward(); } }, "تخطّي"));
+    if (i === 0) {
+      // الموافقة قبل أول مفتاح
+      card.style.display = "none";
+      const ok = h("div", { class: "card" },
+        h("p", { class: "meta-line" }, "المفتاح كود مجاني بيشغّل الذكاء الاصطناعي من حسابك. بيتحفظ مشفّر، ونصوص ملفاتك بتروح للمزوّد تحت سياسته، والمجاني ممكن يستخدمها في التحسين."),
+        h("label", {}, age, " سني ١٨ سنة أو أكتر وموافق على شروط المزوّدين"));
+      age.addEventListener("change", () => { card.style.display = age.checked ? "" : "none"; });
+      fill($("#app"), h("h1", {}, "جهّز حسابك"), h("p", { class: "lead" }, "الموقع للي سنهم ١٨ أو أكتر. خطوة ١ من ٣: " + k.name), ok, card);
+    } else fill($("#app"), h("h1", {}, "مفتاح احتياطي"), h("p", { class: "lead" }, "خطوة " + (i + 1) + " من ٣: " + k.name + " (اختياري)"), card);
+  };
+  next(0);
 }
 function showRoute() {
   const m = location.hash.match(/^#\/s\/([0-9a-f-]{36})$/i);
@@ -648,18 +670,24 @@ function authView() {
   const b1 = h("button", {}, "دخول"), b2 = h("button", {}, "حساب جديد");
   const mode = (n) => { isNew = n; b1.setAttribute("aria-pressed", String(!n)); b2.setAttribute("aria-pressed", String(n)); go.textContent = n ? "اعمل الحساب" : "ادخل"; note.style.display = n ? "block" : "none"; fill(msg); };
   b1.onclick = () => mode(false); b2.onclick = () => mode(true);
+  let studentKeys = null;
   go.addEventListener("click", async () => {
     go.disabled = true; fill(msg);
+    if (isNew && !studentKeys) {
+      const m = await keyApi({ action: "mode" }).catch(() => null);
+      if (m && m.signup) return keyView(async (keys) => { studentKeys = keys; go.disabled = false; fill($("#app"), ...page); });
+    }
     const p = pin.value.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660);
     try {
       const r = await rpc("zk_auth", { p_user: user.value, p_pin: p, p_new: isNew });
       if (r.error) fill(msg, h("div", { class: "err" }, { format: "الاسم من ٣ حروف على الأقل، والرقم السري من ٦ لـ ١٢ رقم.", taken: "الاسم ده مستخدم، اختار غيره.", wrong: "الاسم أو الرقم السري غلط.", locked: "محاولات غلط كتير. جرّب بعد ربع ساعة." }[r.error] || ERR.net));
-      else { wipeLocal(); localStorage.setItem("zk_auth", JSON.stringify(r)); await pull(r.token); showUser(); route(); return; }
+      else { wipeLocal(); localStorage.setItem("zk_auth", JSON.stringify(r)); await pull(r.token); if (studentKeys) await keyApi({ action: "save", keys: studentKeys, adult: true }).catch(() => {}); showUser(); route(); return; }
     } catch { fill(msg, h("div", { class: "err" }, ERR.net)); }
     go.disabled = false;
   });
-  fill($("#app"), h("h1", {}, "أهلا بيك في ذاكر"), h("p", { class: "lead" }, "اعمل حساب عشان مذاكرتك تفضل محفوظة."),
-    h("div", { class: "card" }, h("div", { class: "seg" }, b1, b2), h("label", {}, "اسم المستخدم"), user, h("label", {}, "الرقم السري (أرقام بس)"), pin, note, msg, go));
+  const page = [h("h1", {}, "أهلا بيك في ذاكر"), h("p", { class: "lead" }, "اعمل حساب عشان مذاكرتك تفضل محفوظة."),
+    h("div", { class: "card" }, h("div", { class: "seg" }, b1, b2), h("label", {}, "اسم المستخدم"), user, h("label", {}, "الرقم السري (أرقام بس)"), pin, note, msg, go)];
+  fill($("#app"), ...page);
   mode(false);
 }
 function showUser() {
