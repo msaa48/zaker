@@ -4,6 +4,7 @@ const SB = "https://vwscbifnzrntkmkzsnco.supabase.co";
 const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ3c2NiaWZuenJudGtta3pzbmNvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NzEwMzcsImV4cCI6MjExMjM0NzAzN30.TZcuRBVRHwNLWaCwzN0Pwk-39ZKYcOP5W7JUbVgIuWM"; // مفتاح عام (anon) بحماية RLS
 const FN = SB + "/functions/v1/chat";
 const FACULTIES = ["الطب البشري", "طب الأسنان", "الصيدلة", "العلاج الطبيعي", "التمريض", "الطب البيطري", "الهندسة", "الحاسبات والمعلومات", "العلوم", "الزراعة", "التجارة", "الحقوق", "الآداب", "التربية", "الخدمة الاجتماعية", "دار العلوم", "الإعلام", "السياحة والفنادق"];
+const INSTITUTES = ["المعهد العالي للخدمة الاجتماعية بسوهاج (الكوثر)"];
 const YEARS = ["الأولى", "الثانية", "الثالثة", "الرابعة", "الخامسة", "السادسة", "السابعة"];
 const KINDS = { syllabus: "منهج", summary: "ملخص", exam: "امتحان قديم", other: "أخرى" };
 const PROV = { gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", mistral: "Mistral", cerebras: "Cerebras", cohere: "Cohere" };
@@ -88,8 +89,8 @@ $("#gear").addEventListener("click", () => {
 async function homeView() {
   const app = $("#app");
   const last = store.get("zk_sel", {});
-  const fac = h("select", { id: "fac" }, h("option", { value: "" }, "اختار الكلية"), FACULTIES.map((f) => h("option", { value: f }, f)), h("option", { value: "__other" }, "كلية تانية…"));
-  const facOther = h("input", { type: "text", placeholder: "اكتب اسم الكلية", maxlength: "60", style: "display:none;margin-top:8px" });
+  const fac = h("select", { id: "fac" }, h("option", { value: "" }, "اختار الكلية أو المعهد"), h("optgroup", { label: "الكليات" }, FACULTIES.map((f) => h("option", { value: f }, f))), h("optgroup", { label: "معاهد الكوثر" }, INSTITUTES.map((f) => h("option", { value: f }, f))), h("option", { value: "__other" }, "كلية أو معهد تاني…"));
+  const facOther = h("input", { type: "text", placeholder: "اكتب اسم الكلية أو المعهد", maxlength: "60", style: "display:none;margin-top:8px" });
   const yr = h("select", { id: "yr" }, h("option", { value: "" }, "اختار الفرقة"), YEARS.map((y, i) => h("option", { value: String(i + 1) }, "الفرقة " + y)));
   const sub = h("select", { id: "sub", disabled: true }, h("option", { value: "" }, "اختار الكلية والفرقة الأول"));
   const newName = h("input", { type: "text", placeholder: "اسم المادة الجديدة", maxlength: "80", style: "display:none;margin-top:8px" });
@@ -136,7 +137,7 @@ async function homeView() {
   fill(app, 
     h("h1", {}, "كل مذاكرتك في مكان واحد"),
     h("p", { class: "lead" }, "اختار كليتك وفرقتك ومادتك، وهتلاقي المنهج والملفات اللي اترفعت. ارفع المنهج واطلع منه ملخص وبطاقات وامتحان وخريطة ذهنية."),
-    h("div", { class: "card" }, h("label", { for: "fac" }, "الكلية"), fac, facOther, h("label", { for: "yr" }, "الفرقة"), yr, h("label", { for: "sub" }, "المادة"), sub, newName, go, msg));
+    h("div", { class: "card" }, h("label", { for: "fac" }, "الكلية / المعهد"), fac, facOther, h("label", { for: "yr" }, "الفرقة"), yr, h("label", { for: "sub" }, "المادة"), sub, newName, go, msg));
   if (last.fac) { fac.value = last.fac; if (last.fac === "__other") { facOther.style.display = "block"; facOther.value = last.other || ""; } }
   if (last.yr) yr.value = last.yr;
   if (fac.value && yr.value) loadSubjects();
@@ -168,6 +169,29 @@ async function extractText(file) {
   throw new Error("type");
 }
 
+// ---------- تخمين رقم الجزء ونوعه من الاسم وأول النص (المستخدم يقدر يعدّل) ----------
+const ORD = ["(?:ال)?(?:[أا]ول[ىي]?)", "(?:ال)?(?:ثاني|تاني|ثانية|تانية)", "(?:ال)?(?:ثالث|تالت)ة?", "(?:ال)?رابعة?", "(?:ال)?خامسة?", "(?:ال)?سادسة?", "(?:ال)?سابعة?", "(?:ال)?(?:ثامن|تامن)ة?", "(?:ال)?تاسعة?", "(?:ال)?عاشرة?"];
+const UNIT = "(الفصل|الباب|الوحدة|المحاضرة|الجزء|فصل|باب|وحدة|محاضرة|جزء|chapter|lecture|unit|part|ch|lec)";
+function guessPart(name, text) {
+  for (const src of [name, text.slice(0, 600)]) {
+    const t = src.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660).replace(/[_\-–:()]+/g, " ");
+    let m = t.match(new RegExp("(?<![\\p{L}])" + UNIT + "\\s*(?:رقم\\s*)?(\\d{1,3})(?!\\d)", "iu"));
+    if (m) return { no: Number(m[2]), label: m[1] + " " + m[2] };
+    for (let i = ORD.length - 1; i >= 0; i--) {
+      m = t.match(new RegExp("(?<![\\p{L}])" + UNIT + "\\s+" + ORD[i] + "(?![\\p{L}])", "iu"));
+      if (m) return { no: i + 1, label: m[0].trim() };
+    }
+  }
+  return null;
+}
+function guessKind(name, text) {
+  const t = name + " " + text.slice(0, 400);
+  if (/امتحان|[أا]جب عن|الزمن\s*:|exam/i.test(t)) return "exam";
+  if (/ملخص|تلخيص|summary/i.test(t)) return "summary";
+  return "syllabus";
+}
+const byPart = (a, b) => (a.part_no ?? 1000) - (b.part_no ?? 1000) || String(a.created_at).localeCompare(String(b.created_at));
+
 // ---------- صفحة المادة ----------
 async function subjectView(id) {
   const app = $("#app");
@@ -176,7 +200,7 @@ async function subjectView(id) {
   try {
     [subject] = await rest(`study_subjects?id=eq.${encodeURIComponent(id)}&select=id,faculty,year,name`);
     if (!subject) throw new Error("nf");
-    files = await rest(`study_files?subject_id=eq.${encodeURIComponent(id)}&select=id,name,kind,chars,created_at&order=created_at.desc`);
+    files = (await rest(`study_files?subject_id=eq.${encodeURIComponent(id)}&select=id,name,kind,chars,created_at,part_no,part_label`)).sort(byPart);
   } catch {
     fill(app, h("a", { class: "back", href: "#/" }, "→ رجوع"), h("div", { class: "err" }, "المادة مش موجودة أو في مشكلة اتصال."));
     return;
@@ -197,7 +221,7 @@ async function subjectView(id) {
         ? h("ul", { class: "files" }, S.files.map((f) => {
           const cb = h("input", { type: "checkbox", checked: S.sel.has(f.id), "aria-label": "استخدم " + f.name });
           cb.addEventListener("change", () => { cb.checked ? S.sel.add(f.id) : S.sel.delete(f.id); showCached(); });
-          return h("li", { class: "file" }, cb, h("div", { class: "nm" }, f.name, h("div", { class: "meta" }, h("span", { class: "badge" + (f.kind === "exam" ? " exam" : "") }, KINDS[f.kind] || "أخرى"), " · " + nf(f.chars) + " حرف · " + new Date(f.created_at).toLocaleDateString("ar-EG", { day: "numeric", month: "short" }))));
+          return h("li", { class: "file" }, cb, h("div", { class: "nm" }, (f.part_label ? f.part_label + " — " : f.part_no != null ? "جزء " + nf(f.part_no) + " — " : "") + f.name, h("div", { class: "meta" }, h("span", { class: "badge" + (f.kind === "exam" ? " exam" : "") }, KINDS[f.kind] || "أخرى"), " · " + nf(f.chars) + " حرف · " + new Date(f.created_at).toLocaleDateString("ar-EG", { day: "numeric", month: "short" }))));
         }))
         : h("div", { class: "empty" }, "لسه محدش رفع حاجة للمادة دي. كن أول واحد 👆"));
   }
@@ -210,7 +234,7 @@ async function subjectView(id) {
       const rows = await rest(`study_files?id=in.(${need.map((f) => f.id).join(",")})&select=id,content`);
       rows.forEach((r) => S.content.set(r.id, r.content));
     }
-    return selFiles().map((f) => ({ name: f.name, kind: f.kind, text: S.content.get(f.id) || "" }));
+    return selFiles().map((f) => ({ name: (f.part_label ? f.part_label + " — " : "") + f.name, kind: f.kind, text: S.content.get(f.id) || "" }));
   }
 
   async function gen(task, fresh) {
@@ -366,13 +390,27 @@ async function subjectView(id) {
     const ta = h("textarea", { placeholder: "الصق نص المنهج هنا…" });
     const st = h("div");
     const save = h("button", { class: "btn pri block", style: "margin-top:14px" }, "حفظ وتوليد");
+    const noI = h("input", { type: "number", min: "0", max: "999", inputmode: "numeric", placeholder: "بيتعرف تلقائي" });
+    const labI = h("input", { type: "text", maxlength: "80", placeholder: "مثلا: الفصل الثالث" });
+    let text0 = "", touched = false;
+    kindS.addEventListener("change", () => { touched = true; });
+    const detect = () => {
+      const n = file && mode === "file" ? file.name : nameI.value, g = guessPart(n, text0);
+      if (g) { if (!noI.value) noI.value = g.no; if (!labI.value) labI.value = g.label; }
+      if (!touched) kindS.value = guessKind(n, text0);
+    };
     const fileBox = h("div", {}, h("label", {}, "اختار ملف (PDF / Word / نص)"), fileI);
     const pasteBox = h("div", { style: "display:none" }, h("label", {}, "النص"), ta);
     const b1 = h("button", { "aria-pressed": "true" }, "ملف"), b2 = h("button", { "aria-pressed": "false" }, "لصق نص");
     const setMode = (m) => { mode = m; b1.setAttribute("aria-pressed", String(m === "file")); b2.setAttribute("aria-pressed", String(m === "paste")); fileBox.style.display = m === "file" ? "block" : "none"; pasteBox.style.display = m === "paste" ? "block" : "none"; };
     b1.onclick = () => setMode("file"); b2.onclick = () => setMode("paste");
-    fileI.addEventListener("change", () => { file = fileI.files[0] || null; if (file && !nameI.value) nameI.value = file.name.replace(/\.[^.]+$/, ""); });
-    const close = openSheet("رفع للمادة", h("div", {}, h("div", { class: "seg" }, b1, b2), fileBox, pasteBox, h("label", {}, "الاسم"), nameI, h("label", {}, "النوع"), kindS, st,
+    fileI.addEventListener("change", () => { file = fileI.files[0] || null; if (!file) return;
+      nameI.value = file.name.replace(/\.[^.]+$/, ""); noI.value = ""; labI.value = ""; text0 = "";
+      const picked = file;
+      extractText(picked).then((t) => { if (file === picked) { text0 = t; detect(); } }).catch(() => {});
+    });
+    ta.addEventListener("change", () => { text0 = ta.value; detect(); });
+    const close = openSheet("رفع للمادة", h("div", {}, h("div", { class: "seg" }, b1, b2), fileBox, pasteBox, h("label", {}, "الاسم"), nameI, h("label", {}, "النوع"), kindS, h("label", {}, "رقم الجزء (للترتيب)"), noI, h("label", {}, "عنوان الجزء"), labI, st,
       h("div", { class: "meta-line" }, "الملف بيتشاف لكل طلبة المادة. بنحفظ النص المستخرج بس، مش الملف الأصلي."), save));
     save.addEventListener("click", async () => {
       fill(st); save.disabled = true;
@@ -381,9 +419,12 @@ async function subjectView(id) {
         text = text.replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim();
         if (text.length < 100) throw new Error(file && mode === "file" ? "scan" : "short");
         let cut = false; if (text.length > MAX_UP) { text = text.slice(0, MAX_UP); cut = true; }
+        if (!text0) { text0 = text; detect(); }
+        const part_no = noI.value === "" ? null : Math.min(999, Math.max(0, Math.round(Number(noI.value))));
+        const part_label = labI.value.trim() || null;
         const name = nameI.value.trim() || (file ? file.name : "نص ملصوق");
-        const [row] = await rest("study_files", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ subject_id: subject.id, name, kind: kindS.value, content: text }) });
-        S.files = await rest(`study_files?subject_id=eq.${encodeURIComponent(subject.id)}&select=id,name,kind,chars,created_at&order=created_at.desc`);
+        const [row] = await rest("study_files", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ subject_id: subject.id, name, kind: kindS.value, content: text, part_no, part_label }) });
+        S.files = (await rest(`study_files?subject_id=eq.${encodeURIComponent(subject.id)}&select=id,name,kind,chars,created_at,part_no,part_label`)).sort(byPart);
         S.sel.add(row.id); S.content.set(row.id, text); drawList(); close();
         if (cut) fill(resBox, h("div", { class: "note" }, "الملف كان أطول من ٣٠٠ ألف حرف فاتحفظ أول جزء بس."));
         if (kindS.value !== "exam") gen("all");
