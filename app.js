@@ -578,7 +578,50 @@ async function subjectView(id) {
   drawList(); showCached();
 }
 
-function route() {
+// ---------- مفتاح الطالب ----------
+let keyOk = null; // توكن الجلسة اللي اتأكدنا إنها مش محتاجة مفتاح
+const keyApi = (body) => fetch(SB + "/functions/v1/zk-key", { method: "POST", headers: zkHead(), body: JSON.stringify(body) }).then((r) => r.json());
+async function route() {
+  const t = session();
+  if (t && keyOk !== t.token) {
+    // لو الفحص فشل (نت مثلا) ما نقفلش الموقع
+    const st = await keyApi({ action: "status" }).catch(() => null);
+    if (st && st.need) return keyView();
+    if (st && st.ok) keyOk = t.token;
+  }
+  showRoute();
+}
+function keyView() {
+  $("#sheet-root").replaceChildren();
+  const age = h("input", { type: "checkbox" });
+  const key = h("input", { type: "password", autocomplete: "off", placeholder: "gsk_..." });
+  const msg = h("div"), go = h("button", { class: "btn pri block", style: "margin-top:12px" }, "احفظ وكمّل");
+  const fail = (t) => fill(msg, h("div", { class: "err" }, t));
+  const done = () => { keyOk = session().token; route(); };
+  go.addEventListener("click", async () => {
+    if (!age.checked) return fail("لازم تأكد إن سنك ١٨ سنة أو أكتر.");
+    go.disabled = true; fill(msg);
+    try {
+      const r = await keyApi({ action: "save", key: key.value, adult: true });
+      if (r.ok) return done();
+      fail({ format: "المفتاح لازم يبدأ بـ gsk_ ويتلصق كامل.", bad_key: "المفتاح ده مش شغال، اعمل واحد جديد.", auth: "اخرج وادخل تاني." }[r.error] || ERR.net);
+    } catch { fail(ERR.net); }
+    go.disabled = false;
+  });
+  const minor = h("button", { class: "btn block", style: "margin-top:8px", onclick: async () => {
+    const r = await keyApi({ action: "minor" }).catch(() => null);
+    r && r.ok ? done() : fail(ERR.net);
+  } }, "أنا أصغر من ١٨");
+  fill($("#app"), h("h1", {}, "خطوة واحدة وتبدأ"),
+    h("p", { class: "lead" }, "محتاجين مفتاح Groq بتاعك (كود مجاني بيشغّل الذكاء الاصطناعي من حسابك)."),
+    h("div", { class: "card" },
+      h("a", { href: "keys.html", target: "_blank" }, "إزاي أطلّع المفتاح؟"),
+      h("label", {}, "المفتاح"), key,
+      h("div", { class: "meta-line" }, "المفتاح بيتحفظ مشفّر على السيرفر. النص اللي بتولّد منه بيتبعت لـ Groq تحت سياسته."),
+      h("label", {}, age, " سني ١٨ سنة أو أكتر وموافق على شروط Groq"),
+      msg, go, minor));
+}
+function showRoute() {
   const m = location.hash.match(/^#\/s\/([0-9a-f-]{36})$/i);
   document.title = "ذاكر — مذاكرة الكلية في مكان واحد";
   $("#sheet-root").replaceChildren();
