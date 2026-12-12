@@ -631,7 +631,13 @@ const KEY_STEPS = [
     ["٣. دوس علامة النسخ جنب المفتاح.", "guide/gemini-2.png"],
     ["٤. ارجع هنا، الصق المفتاح، ودوس «جرّب وكمّل». متبعتوش لحد."],
   ] },
-  { id: "groq", name: "Groq", url: "https://console.groq.com/keys", how: "اعمل حساب، دوس Create API Key، وانسخ المفتاح." },
+  { id: "groq", name: "Groq", url: "https://console.groq.com/keys", how: "المفتاح مجاني، ومش محتاج تضيف فيزا.", guide: [
+    ["١. افتح الصفحة من الزرار اللي تحت واعمل حساب أو ادخل (ممكن بحساب جوجل)."],
+    ["٢. دوس Create API Key.", "guide/groq-1.png"],
+    ["٣. اكتب أي اسم في Display Name (مثلا zaker)، وسيب No expiration، واستنى التحقق يخلص وأكّد.", "guide/groq-2.png"],
+    ["٤. انسخ المفتاح فورًا، لأنه مش بيظهر تاني."],
+    ["٥. ارجع هنا، الصق المفتاح، ودوس «جرّب وكمّل». متبعتوش لحد."],
+  ] },
   { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/settings/keys", how: "اعمل حساب، دوس Create Key، وانسخ المفتاح." },
 ];
 const KEY_ERR = { format: "الصق المفتاح كامل.", bad_key: "المفتاح ده مش شغال، اعمل واحد جديد.", auth: "اخرج وادخل تاني.", age: "لازم تأكد سنك." };
