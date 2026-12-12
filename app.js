@@ -386,7 +386,7 @@ async function subjectView(id) {
     let mode = "file", file = null;
     const nameI = h("input", { type: "text", maxlength: "120", placeholder: "اسم الملف (مثلا: منهج الفصل الأول)" });
     const kindS = h("select", {}, Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v)));
-    const fileI = h("input", { type: "file", accept: ".txt,.md,.pdf,.docx", style: "min-height:48px;width:100%" });
+    const fileI = h("input", { type: "file", multiple: true, accept: ".txt,.md,.pdf,.docx", style: "min-height:48px;width:100%" });
     const ta = h("textarea", { placeholder: "الصق نص المنهج هنا…" });
     const st = h("div");
     const save = h("button", { class: "btn pri block", style: "margin-top:14px" }, "حفظ وتوليد");
@@ -399,12 +399,18 @@ async function subjectView(id) {
       if (g) { if (!noI.value) noI.value = g.no; if (!labI.value) labI.value = g.label; }
       if (!touched) kindS.value = guessKind(n, text0);
     };
-    const fileBox = h("div", {}, h("label", {}, "اختار ملف (PDF / Word / نص)"), fileI);
+    const fileBox = h("div", {}, h("label", {}, "اختار ملف أو أكتر (PDF / Word / نص)"), fileI);
     const pasteBox = h("div", { style: "display:none" }, h("label", {}, "النص"), ta);
     const b1 = h("button", { "aria-pressed": "true" }, "ملف"), b2 = h("button", { "aria-pressed": "false" }, "لصق نص");
     const setMode = (m) => { mode = m; b1.setAttribute("aria-pressed", String(m === "file")); b2.setAttribute("aria-pressed", String(m === "paste")); fileBox.style.display = m === "file" ? "block" : "none"; pasteBox.style.display = m === "paste" ? "block" : "none"; };
     b1.onclick = () => setMode("file"); b2.onclick = () => setMode("paste");
     fileI.addEventListener("change", () => { file = fileI.files[0] || null; if (!file) return;
+      if (fileI.files.length > 1) {
+        nameI.value = ""; noI.value = ""; labI.value = "";
+        fill(st, h("div", { class: "note" }, "اخترت " + nf(fileI.files.length) + " ملفات. الاسم ورقم الجزء وعنوانه هيتحددوا لكل ملف لوحده."));
+        return;
+      }
+      fill(st);
       nameI.value = file.name.replace(/\.[^.]+$/, ""); noI.value = ""; labI.value = ""; text0 = "";
       const picked = file;
       extractText(picked).then((t) => { if (file === picked) { text0 = t; detect(); } }).catch(() => {});
@@ -414,6 +420,25 @@ async function subjectView(id) {
       h("div", { class: "meta-line" }, "الملف بيتشاف لكل طلبة المادة. بنحفظ النص المستخرج بس، مش الملف الأصلي."), save));
     save.addEventListener("click", async () => {
       fill(st); save.disabled = true;
+      const many = mode === "file" ? [...fileI.files] : [];
+      if (many.length > 1) {
+        const failed = []; let ok = 0;
+        for (let i = 0; i < many.length; i++) {
+          const f = many[i];
+          fill(st, h("div", { class: "spin" }, h("i"), "برفع " + nf(i + 1) + " من " + nf(many.length) + ": " + f.name));
+          try {
+            const text = (await extractText(f)).replace(/\u0000/g, "").trim().slice(0, MAX_UP);
+            if (text.length < 100) throw new Error("مفيش نص مقروء");
+            const name = f.name.replace(/\.[^.]+$/, "").slice(0, 120), g = guessPart(name, text);
+            const [row] = await rest("study_files", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ subject_id: subject.id, name, kind: touched ? kindS.value : guessKind(name, text), content: text, part_no: g ? Math.min(999, g.no) : null, part_label: g ? g.label.slice(0, 80) : null }) });
+            S.sel.add(row.id); S.content.set(row.id, text); ok++;
+          } catch (e) { failed.push(f.name + (e.status === 409 ? " (مترفوع قبل كده)" : " (متقراش أو متحفظش)")); }
+        }
+        try { S.files = (await rest(`study_files?subject_id=eq.${encodeURIComponent(subject.id)}&select=id,name,kind,chars,created_at,part_no,part_label`)).sort(byPart); drawList(); } catch { /* الصفحة هتتحدث مع أول تحميل */ }
+        fileI.value = ""; file = null; save.disabled = false;
+        fill(st, h("div", { class: failed.length ? "err" : "ok-note" }, "اترفع " + nf(ok) + " من " + nf(many.length) + (failed.length ? " — فشل: " + failed.join("، ") : "")));
+        return;
+      }
       try {
         let text = mode === "paste" ? ta.value : file ? await extractText(file) : "";
         text = text.replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim();
