@@ -148,9 +148,32 @@ const loaded = {};
 function loadScript(src) {
   return loaded[src] || (loaded[src] = new Promise((res, rej) => { const s = h("script", { src, crossorigin: "anonymous" }); s.onload = res; s.onerror = () => rej(new Error("script")); document.head.append(s); }));
 }
-async function extractText(file) {
+// نوع الملف من أول بايتات فيه (ملفات المرفقات ساعات بتيجي من غير امتداد)
+async function fileType(file) {
+  const b = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) return "pdf";
+  if (b[0] === 0x50 && b[1] === 0x4b) return "docx";
+  if ((b[0] === 0xff && b[1] === 0xd8) || (b[0] === 0x89 && b[1] === 0x50)) return "img";
   const ext = (file.name.split(".").pop() || "").toLowerCase();
-  if (["txt", "md", "csv"].includes(ext)) return file.text();
+  return ["txt", "md", "csv"].includes(ext) || file.type.startsWith("text/") ? "txt" : ext;
+}
+const MAX_PAGES = 60;
+async function ocr(images) {
+  const r = await fetch(SB + "/functions/v1/ocr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ images }) });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) throw new Error(j.error === "rate" ? "طلبات كتير، استنى ١٠ دقايق" : j.error === "nokey" ? "مفيش مفتاح Gemini لقراءة الصور" : "قراءة الصور فشلت، جرّب تاني");
+  return j.text;
+}
+function toJpeg(src, w, h0) {
+  const k = Math.min(1, 1400 / Math.max(w, h0)), c = document.createElement("canvas");
+  c.width = Math.round(w * k); c.height = Math.round(h0 * k);
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.7).split(",")[1];
+}
+async function extractText(file, note = () => {}) {
+  const ext = await fileType(file);
+  if (ext === "img") { note("بقرا الصورة…"); const img = await createImageBitmap(file); return ocr([toJpeg(img, img.width, img.height)]); }
+  if (ext === "txt") return file.text();
   if (ext === "pdf") {
     await loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js");
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -160,7 +183,24 @@ async function extractText(file) {
       const pg = await (await pdf.getPage(i)).getTextContent();
       out.push(pg.items.map((x) => x.str).join(" "));
     }
-    return out.join("\n\n");
+    const plain = out.join("\n\n");
+    if (plain.replace(/\s/g, "").length >= Math.max(100, pdf.numPages * 30)) return plain;
+    // PDF مصوّر: نحوّل الصفحات لصور ونقراها ٤ صفحات في المرة
+    const n = Math.min(pdf.numPages, MAX_PAGES), texts = [];
+    for (let i = 1; i <= n; i += 4) {
+      note("صفحات مصوّرة: بقرا " + nf(i) + " من " + nf(n) + "…");
+      const imgs = [];
+      for (let p = i; p < i + 4 && p <= n; p++) {
+        const pg = await pdf.getPage(p), base = pg.getViewport({ scale: 1 });
+        const vp = pg.getViewport({ scale: 1400 / Math.max(base.width, base.height) });
+        const c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height;
+        await pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+        imgs.push(toJpeg(c, c.width, c.height));
+      }
+      texts.push(await ocr(imgs));
+    }
+    if (pdf.numPages > n) note("اتقرا أول " + nf(n) + " صفحة بس. قسّم الملف وارفع الباقي.");
+    return texts.join("\n\n");
   }
   if (ext === "docx") {
     await loadScript("https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js");
@@ -395,7 +435,7 @@ async function subjectView(id) {
 
   function openUpload() {
     let mode = "file", rows = [], run = 0, reading = false;
-    const fileI = h("input", { type: "file", multiple: true, accept: ".txt,.md,.pdf,.docx", style: "min-height:48px;width:100%" });
+    const fileI = h("input", { type: "file", multiple: true, accept: ".txt,.md,.pdf,.docx,image/*", style: "min-height:48px;width:100%" });
     const ta = h("textarea", { placeholder: "الصق نص المنهج هنا…" });
     const list = h("div"), st = h("div");
     const save = h("button", { class: "btn pri block", style: "margin-top:14px" }, "حفظ وتوليد");
@@ -425,25 +465,26 @@ async function subjectView(id) {
       const failed = [], jobs = [];
       for (const it of items) {
         try {
-          const text = (await it.get()).replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, MAX_UP);
+          const note = (m) => fill(st, h("div", { class: "spin" }, h("i"), it.name + " — " + m));
+          const text = (await it.get(note)).replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, MAX_UP);
           if (mine !== run) return;
-          if (text.length < 100) throw new Error("short");
+          if (text.length < 100) throw new Error("النص طلع قصير أوي");
           const row = makeRow(text, it.name.slice(0, 120));
           rows.push(row); list.append(row.el);
           jobs.push(row.fillAI());
-        } catch { failed.push(it.name); }
+        } catch (e) { failed.push(it.name + " (" + (e.message === "type" ? "نوع مش مدعوم" : e.message === "script" ? "قارئ الملفات مااتحملش" : e.message || "الملف تالف") + ")"); }
       }
       await Promise.all(jobs);
       if (mine !== run) return;
       reading = false; save.disabled = false;
-      fill(st, failed.length ? h("div", { class: "err" }, "مقدرتش أقرا نص من: " + failed.join("، ") + " (ممكن يكون صور مسكانة أو النص قصير).") : null);
+      fill(st, failed.length ? h("div", { class: "err" }, "مقدرتش أقرا: " + failed.join("، ")) : null);
     }
     const reset = () => { run++; reading = false; rows = []; fill(list); fill(st); save.disabled = false; };
 
-    fileI.addEventListener("change", () => prepare([...fileI.files].map((f) => ({ name: f.name.replace(/\.[^.]+$/, ""), get: () => extractText(f) }))));
+    fileI.addEventListener("change", () => prepare([...fileI.files].map((f) => ({ name: f.name.replace(/\.[^.]+$/, ""), get: (note) => extractText(f, note) }))));
     ta.addEventListener("change", () => prepare([{ name: "نص ملصوق", get: async () => ta.value }]));
 
-    const fileBox = h("div", {}, h("label", {}, "اختار ملف أو أكتر (PDF / Word / نص)"), fileI);
+    const fileBox = h("div", {}, h("label", {}, "اختار ملف أو أكتر (PDF / Word / نص / صور صفحات)"), fileI);
     const pasteBox = h("div", { style: "display:none" }, h("label", {}, "النص"), ta);
     const b1 = h("button", { "aria-pressed": "true" }, "ملف"), b2 = h("button", { "aria-pressed": "false" }, "لصق نص");
     const setMode = (m) => { if (m === mode) return; mode = m; reset(); fileI.value = ""; ta.value = ""; b1.setAttribute("aria-pressed", String(m === "file")); b2.setAttribute("aria-pressed", String(m === "paste")); fileBox.style.display = m === "file" ? "block" : "none"; pasteBox.style.display = m === "paste" ? "block" : "none"; };
