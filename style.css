@@ -101,6 +101,7 @@ details.src blockquote{margin:6px 0 0;padding:8px 12px;border-inline-start:3px s
 .radio small{display:block;color:var(--mute);direction:ltr;text-align:right}
 @media (min-width:720px){#sheet-root .back-d{align-items:center}#sheet-root .sheet{border-radius:22px}}
 /* شاشة المواد */
+.linklike{display:block;margin:28px auto 8px;min-height:40px;background:none;border:0;color:var(--mute);font:14px Cairo,inherit;text-decoration:underline;cursor:pointer}
 .resume{margin-bottom:14px;text-align:center}
 .years{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:6px;scrollbar-width:none}
 .chip{flex:none;min-height:40px;padding:6px 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);font:600 14px Cairo,inherit;cursor:pointer}

@@ -148,8 +148,15 @@ async function homeView() {
       : h("div", { class: "empty" }, form ? h("div", {}, "ضيف أول مادة وارفع ملفاتها.", h("button", { class: "btn pri block", style: "margin-top:12px", onclick: () => form.open() }, "＋ ضيف أول مادة")) : "مفيش مواد في الفرقة دي لسه."));
     if (form) { fill(add, form.nodes); if (!rows.length) form.nodes[0].style.display = "none"; }
   }
-  fill(app, h("h1", {}, "موادك"), h("p", { class: "lead" }, me.faculty + " · الفرقة " + (YEARS[me.year - 1] || me.year)), resume, chips, list, add);
-  drawChips();
+  // الطالب بيشوف فرقته بس. باقي الفرق ورا رابط صغير في الآخر عشان ما يتشتتش
+  chips.style.display = "none";
+  const other = h("button", { class: "linklike", onclick: () => {
+    const show = chips.style.display === "none";
+    chips.style.display = show ? "" : "none";
+    other.textContent = show ? "رجوع لفرقتي" : "تصفّح مواد فرق تانية";
+    if (show) drawChips(); else if (year !== me.year) { year = me.year; load(); }
+  } }, "تصفّح مواد فرق تانية");
+  fill(app, h("h1", {}, "موادك"), h("p", { class: "lead" }, me.faculty + " · الفرقة " + (YEARS[me.year - 1] || me.year)), resume, list, add, other, chips);
   load();
 }
 function profileView() {
