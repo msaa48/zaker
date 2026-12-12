@@ -662,7 +662,9 @@ function keyView(submit) {
     const card = h("div", { class: "card" },
       h("p", {}, k.how),
       (k.guide || []).map(([text, img]) => h("div", {}, h("p", {}, text), img && h("img", { src: img, alt: text, style: "width:100%;border:1px solid #ddd;border-radius:12px" }))),
-      h("a", { class: "btn block", href: k.url, target: "_blank", rel: "noopener" }, "افتح صفحة المفتاح"),
+      // زرار صفحة المفتاح في مربع لوحده عشان يبان عن الخطوات
+      h("div", { class: "keylink" },
+        h("a", { class: "btn block", href: k.url, target: "_blank", rel: "noopener" }, "🔑 افتح صفحة المفتاح ↗")),
       h("label", {}, "الصق المفتاح هنا"), inp, msg, go,
       !k.must && h("button", { class: "btn block", style: "margin-top:8px", onclick: () => { delete keys[k.id]; forward(); } }, "تخطّي"));
     if (i === 0) {

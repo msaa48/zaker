@@ -26,6 +26,8 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--pri);outline-off
 .btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
 .btn.pri:active{background:var(--pri-d)}
 .btn.block{display:flex;width:100%}
+.keylink{margin:28px 0;padding:14px;border:2px dashed #f59e0b;border-radius:16px;background:var(--warn-s)}
+.keylink .btn{min-height:58px;background:#f59e0b;border-color:#f59e0b;color:#1f2937;font-size:18px;font-weight:700}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
 .btn.sm{min-height:40px;padding:6px 14px;font-size:14px}
 .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 150px}
