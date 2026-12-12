@@ -711,7 +711,7 @@ function authView() {
     go.disabled = true; fill(msg);
     if (isNew && !studentKeys) {
       const m = await keyApi({ action: "mode" }).catch(() => null);
-      if (m && m.signup) return keyView(async (keys) => { studentKeys = keys; go.disabled = false; fill($("#app"), ...page); });
+      if (m && m.signup) return startKeys();
     }
     const p = pin.value.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660);
     try {
@@ -723,8 +723,20 @@ function authView() {
   });
   const page = [h("h1", {}, "أهلا بيك في ذاكر"), h("p", { class: "lead" }, "اعمل حساب عشان مذاكرتك تفضل محفوظة."),
     h("div", { class: "card" }, h("div", { class: "seg" }, b1, b2), h("label", {}, "اسم المستخدم"), user, h("label", {}, "الرقم السري (أرقام بس)"), pin, note, msg, go)];
+  // علامة إن الطالب في نص خطوات المفاتيح (من غير أي مفتاح)، عشان الريفريش ما يرجعوش للدخول
+  function startKeys() {
+    try { sessionStorage.setItem("zk_signup", "1"); } catch { /* ignore */ }
+    keyView(async (keys) => {
+      studentKeys = keys; go.disabled = false;
+      try { sessionStorage.removeItem("zk_signup"); } catch { /* ignore */ }
+      fill($("#app"), ...page);
+    });
+  }
   fill($("#app"), ...page);
   mode(false);
+  let resume = false;
+  try { resume = sessionStorage.getItem("zk_signup") === "1"; } catch { /* ignore */ }
+  if (resume) { mode(true); startKeys(); }
 }
 function showUser() {
   $("#logout")?.remove();
