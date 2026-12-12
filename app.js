@@ -422,7 +422,7 @@ async function subjectView(id) {
     async function prepare(items) {
       const mine = ++run;
       reading = true; rows = []; save.disabled = true; fill(list); fill(st, h("div", { class: "spin" }, h("i"), "بقرا الملفات…"));
-      const failed = [];
+      const failed = [], jobs = [];
       for (const it of items) {
         try {
           const text = (await it.get()).replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, MAX_UP);
@@ -430,10 +430,11 @@ async function subjectView(id) {
           if (text.length < 100) throw new Error("short");
           const row = makeRow(text, it.name.slice(0, 120));
           rows.push(row); list.append(row.el);
-          await row.fillAI();
-          if (mine !== run) return;
+          jobs.push(row.fillAI());
         } catch { failed.push(it.name); }
       }
+      await Promise.all(jobs);
+      if (mine !== run) return;
       reading = false; save.disabled = false;
       fill(st, failed.length ? h("div", { class: "err" }, "مقدرتش أقرا نص من: " + failed.join("، ") + " (ممكن يكون صور مسكانة أو النص قصير).") : null);
     }
