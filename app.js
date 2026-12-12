@@ -15,6 +15,9 @@ const ERR = {
   busy: "الموديلات مشغولة دلوقتي. جرّب تاني أو غيّر الموديل من ⚙.",
   bad_json: "الموديل رجّع رد مش مفهوم. جرّب تاني أو غيّر الموديل من ⚙.",
   origin: "الموقع ده مش مصرّح له يكلم السيرفر.",
+  auth: "سجّل دخول بحسابك الأول وبعدين جرّب تاني.",
+  limit: "خلّصت حصتك النهارده من الخدمة دي. جرّب بكرة.",
+  gate: "الخدمة مش متاحة لحظيًا. جرّب تاني بعد شوية.",
   net: "مفيش اتصال بالسيرفر. اتأكد من النت وجرّب تاني.",
 };
 
@@ -42,6 +45,9 @@ const fill = (el, ...kids) => { el.replaceChildren(...kids.flat(2).filter((k) =>
 const nf = (n) => Number(n).toLocaleString("ar-EG");
 const hash = (s) => { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(36); };
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// هيدر التوكن للدوال المحمية بالحساب (study-gen و classify و ocr)
+const zkHead = () => { const a = store.get("zk_auth", null); return { "Content-Type": "application/json", ...(a && a.token ? { "x-zk-token": a.token } : {}) }; };
 
 async function rest(path, opt = {}) {
   const r = await fetch(SB + "/rest/v1/" + path, { ...opt, headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json", ...(store.get("zk_auth", null) ? { "x-zk-token": store.get("zk_auth", null).token } : {}), ...(opt.headers || {}) } });
@@ -155,9 +161,9 @@ async function fileType(file) {
 }
 const MAX_PAGES = 60;
 async function ocr(images) {
-  const r = await fetch(SB + "/functions/v1/ocr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ images }) });
+  const r = await fetch(SB + "/functions/v1/ocr", { method: "POST", headers: zkHead(), body: JSON.stringify({ images }) });
   const j = await r.json().catch(() => ({}));
-  if (!j.ok) throw new Error(j.error === "rate" ? "طلبات كتير، استنى ١٠ دقايق" : j.error === "nokey" ? "مفيش مفتاح Gemini لقراءة الصور" : "قراءة الصور فشلت، جرّب تاني");
+  if (!j.ok) throw new Error(j.error === "rate" ? "طلبات كتير، استنى ١٠ دقايق" : j.error === "auth" ? ERR.auth : j.error === "limit" ? ERR.limit : j.error === "nokey" ? "مفيش مفتاح Gemini لقراءة الصور" : "قراءة الصور فشلت، جرّب تاني");
   return j.text;
 }
 function toJpeg(src, w, h0) {
@@ -291,7 +297,7 @@ async function subjectView(id) {
     show(task, { loading: true });
     try {
       const files = await getContent();
-      const r = await fetch(task === "all" ? SB + "/functions/v1/study-gen" : FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "study", action: task, files, model: store.get("zk_model", ""), counts: counts() }) });
+      const r = await fetch(task === "all" ? SB + "/functions/v1/study-gen" : FN, { method: "POST", headers: task === "all" ? zkHead() : { "Content-Type": "application/json" }, body: JSON.stringify({ task: "study", action: task, files, model: store.get("zk_model", ""), counts: counts() }) });
       const j = await r.json().catch(() => ({}));
       if (!j.ok) { show(task, { error: ERR[j.error] || ERR.net }); }
       else { store.set(k, j); show(task, j); }
@@ -458,7 +464,7 @@ async function subjectView(id) {
     const g = guessPart(filename, text);
     const local = { name: filename, kind: guessKind(filename, text), part_no: g ? g.no : null, part_label: g ? g.label : "", ai: false };
     try {
-      const r = await fetch(SB + "/functions/v1/classify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filename, text: text.slice(0, 3500) }), signal: AbortSignal.timeout(40000) });
+      const r = await fetch(SB + "/functions/v1/classify", { method: "POST", headers: zkHead(), body: JSON.stringify({ filename, text: text.slice(0, 3500) }), signal: AbortSignal.timeout(40000) });
       const j = await r.json();
       if (j.ok) return { name: j.name || filename, kind: j.kind, part_no: j.part_no ?? local.part_no, part_label: j.part_label || local.part_label, ai: true };
     } catch { /* نكمل بالتخمين المحلي */ }
