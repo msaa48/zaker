@@ -80,6 +80,7 @@ async function fetchModels() {
 $("#gear").addEventListener("click", () => {
   const box = h("div", {}, h("p", { class: "lead" }, "اختار الموديل اللي بيولّد المحتوى. لو اخترت واحد ووقف، السيرفر بيجرب غيره تلقائي."), h("div", { class: "spin" }, h("i"), "بحمّل الموديلات…"));
   const close = openSheet("الإعدادات", box);
+  ownerPanel().then((p) => p && box.after(p));
   fetchModels().then((list) => {
     const cur = store.get("zk_model", "");
     const opts = [{ id: "", label: "تلقائي", sub: "الأسرع المتاح (Gemini أولا)" }, ...list.map((m) => ({ id: m.id, label: PROV[m.id] || m.id, sub: m.model }))];
@@ -578,6 +579,33 @@ async function subjectView(id) {
   drawList(); showCached();
 }
 
+// ---------- لوحة المالك: حسابات تجربة على مفاتيحنا ----------
+async function ownerPanel() {
+  const t = session(); if (!t) return null;
+  const call = (action, user, pin) => rpc("zk_testers", { p_token: t.token, p_action: action, p_user: user || null, p_pin: pin || null });
+  const first = await call("list").catch(() => null);
+  if (!first || first.error) return null; // مش المالك
+  const user = h("input", { type: "text", maxlength: "30" });
+  const pin = h("input", { type: "text", inputmode: "numeric", maxlength: "12" });
+  const msg = h("div"), list = h("div");
+  const fail = (e) => fill(msg, h("div", { class: "err" }, { format: "الاسم ٣ حروف على الأقل، والرقم من ٦ لـ ١٢ رقم.", taken: "الاسم مستخدم.", notfound: "مفيش حساب بالاسم ده." }[e] || ERR.net));
+  const draw = (names) => fill(list, names.map((n) => h("div", { class: "meta-line" }, n + " ", h("button", { class: "btn sm", onclick: () => run("remove", n) }, "إلغاء الاستثناء"))));
+  async function run(action, u, p) {
+    fill(msg);
+    const r = await call(action, u, p).catch(() => null);
+    if (!r || r.error) return fail(r && r.error);
+    draw(r.list);
+    if (action === "create") fill(msg, h("div", { class: "meta-line" }, "اتعمل. ابعتله الاسم: " + u + " والرقم: " + p));
+  }
+  draw(first.list);
+  return h("div", { class: "card" }, h("h2", {}, "حسابات التجربة"),
+    h("p", { class: "meta-line" }, "بتشتغل على مفاتيحك من غير خطوات الإعداد."),
+    h("label", {}, "اسم المستخدم"), user, h("label", {}, "رقم سري (للحساب الجديد)"), pin,
+    h("button", { class: "btn pri block", style: "margin-top:8px", onclick: () => run("create", user.value.trim(), pin.value.trim()) }, "اعمل حساب تجربة"),
+    h("button", { class: "btn block", style: "margin-top:8px", onclick: () => run("add", user.value.trim()) }, "استثني حساب موجود"),
+    msg, list);
+}
+
 // ---------- مفتاح الطالب ----------
 let keyOk = null; // توكن الجلسة اللي اتأكدنا إنها مش محتاجة مفتاح
 const keyApi = (body) => fetch(SB + "/functions/v1/zk-key", { method: "POST", headers: zkHead(), body: JSON.stringify(body) }).then((r) => r.json());
@@ -585,13 +613,13 @@ async function route() {
   const t = session();
   if (t && keyOk !== t.token) {
     // لو الفحص فشل (نت مثلا) ما نقفلش الموقع
-    const st = await keyApi({ action: "status" }).catch(() => null);
+    const st = await rpc("zk_need_key", { p_token: t.token }).catch(() => null);
     if (st && st.need) return keyView(async (keys) => {
       const r = await keyApi({ action: "save", keys, adult: true });
       if (!r.ok) return r.error;
       keyOk = session().token; route();
     });
-    if (st && st.ok) keyOk = t.token;
+    if (st) keyOk = t.token;
   }
   showRoute();
 }
