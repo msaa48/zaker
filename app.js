@@ -443,7 +443,7 @@ async function subjectView(id) {
     const makeRow = (text, filename) => {
       const nameI = h("input", { type: "text", maxlength: "120", value: filename });
       const kindS = h("select", {}, Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v)));
-      const noI = h("input", { type: "number", min: "0", max: "999", inputmode: "numeric" });
+      const noI = h("input", { type: "text", inputmode: "numeric", maxlength: "3" });
       const labI = h("input", { type: "text", maxlength: "80" });
       const info = h("div", { class: "meta-line" }, "🤖 بيقرا الملف ويملا البيانات…");
       const el = h("div", { class: "card" }, info, h("label", {}, "الاسم"), nameI, h("label", {}, "النوع"), kindS, h("label", {}, "رقم الجزء (للترتيب)"), noI, h("label", {}, "عنوان الجزء"), labI);
@@ -453,7 +453,7 @@ async function subjectView(id) {
       row.fillAI = async () => {
         const r = await classify(filename, text);
         const set = (x, v) => { if (!edited.has(x)) x.value = v ?? ""; };
-        set(nameI, r.name.slice(0, 120)); set(kindS, r.kind); set(noI, r.part_no); set(labI, r.part_label);
+        set(nameI, r.name.slice(0, 120)); set(kindS, r.kind); set(noI, r.part_no); set(labI, r.part_label || r.name.slice(0, 80));
         info.textContent = (r.ai ? "✓ اتملا تلقائي" : "⚠ الذكاء مشغول، اتخمّن من النص") + " — راجع وعدّل لو حابب (" + filename + ")";
       };
       return row;
@@ -476,6 +476,15 @@ async function subjectView(id) {
       }
       await Promise.all(jobs);
       if (mine !== run) return;
+      // اللي مالوش رقم مكتوب ياخد الرقم اللي عليه الدور بترتيب الاختيار
+      const used = new Set([...S.files.map((f) => f.part_no), ...rows.map((r) => (r.noI.value === "" ? null : Number(r.noI.value)))].filter((n) => n != null));
+      let next = 1;
+      for (const r of rows) {
+        if (r.noI.value !== "") continue;
+        while (used.has(next)) next++;
+        r.noI.value = next; used.add(next);
+        r.el.firstChild.textContent += " · رقم الجزء " + nf(next) + " مقترح (مش مكتوب في الملف)";
+      }
       reading = false; save.disabled = false;
       fill(st, failed.length ? h("div", { class: "err" }, "مقدرتش أقرا: " + failed.join("، ")) : null);
     }
@@ -500,7 +509,8 @@ async function subjectView(id) {
       const failed = []; let study = false;
       for (const r of todo) {
         try {
-          const part_no = r.noI.value === "" ? null : Math.min(999, Math.max(0, Math.round(Number(r.noI.value))));
+          const num = parseInt(r.noI.value.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660), 10);
+          const part_no = Number.isNaN(num) ? null : Math.min(999, Math.max(0, num));
           const [row] = await rest("study_files", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ subject_id: subject.id, name: r.nameI.value.trim() || r.filename, kind: r.kindS.value, content: r.text, part_no, part_label: r.labI.value.trim() || null }) });
           r.saved = true; r.el.remove(); S.sel.add(row.id); S.content.set(row.id, r.text); if (r.kindS.value !== "exam") study = true;
         } catch (e) { failed.push(r.filename + (e.status === 409 ? " (مترفوع قبل كده)" : " (متحفظش)")); }
