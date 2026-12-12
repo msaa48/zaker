@@ -625,7 +625,12 @@ async function route() {
 }
 // خطوات المفاتيح: Gemini إجباري، والباقي احتياطي اختياري
 const KEY_STEPS = [
-  { id: "gemini", name: "Gemini", must: true, url: "https://aistudio.google.com/apikey", how: "ادخل بحساب جوجل، دوس Create API key، وانسخ المفتاح." },
+  { id: "gemini", name: "Gemini", must: true, url: "https://aistudio.google.com/apikey", how: "المفتاح مجاني، ومش محتاج تضيف فيزا.", guide: [
+    ["١. افتح الصفحة من الزرار اللي تحت وادخل بحساب جوجل. لو طلبت موافقة على الشروط وافق."],
+    ["٢. دوس Create API key (إنشاء مفتاح)، ولو طلب اسم أو مشروع سيب المقترح وأكّد.", "guide/gemini-1.png"],
+    ["٣. دوس علامة النسخ جنب المفتاح.", "guide/gemini-2.png"],
+    ["٤. ارجع هنا، الصق المفتاح، ودوس «جرّب وكمّل». متبعتوش لحد."],
+  ] },
   { id: "groq", name: "Groq", url: "https://console.groq.com/keys", how: "اعمل حساب، دوس Create API Key، وانسخ المفتاح." },
   { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/settings/keys", how: "اعمل حساب، دوس Create Key، وانسخ المفتاح." },
 ];
@@ -638,7 +643,7 @@ function keyView(submit) {
     const k = KEY_STEPS[i], msg = h("div");
     const fail = (e) => fill(msg, h("div", { class: "err" }, KEY_ERR[e] || ERR.net));
     const age = h("input", { type: "checkbox" });
-    const inp = h("input", { type: "password", autocomplete: "off" });
+    const inp = h("input", { type: "password", autocomplete: "off", style: "width:100%;box-sizing:border-box" });
     const go = h("button", { class: "btn pri block", style: "margin-top:12px" }, "جرّب وكمّل");
     const forward = async () => {
       if (i + 1 < KEY_STEPS.length) return next(i + 1);
@@ -656,6 +661,7 @@ function keyView(submit) {
     });
     const card = h("div", { class: "card" },
       h("p", {}, k.how),
+      (k.guide || []).map(([text, img]) => h("div", {}, h("p", {}, text), img && h("img", { src: img, alt: text, style: "width:100%;border:1px solid #ddd;border-radius:12px" }))),
       h("a", { class: "btn block", href: k.url, target: "_blank", rel: "noopener" }, "افتح صفحة المفتاح"),
       h("label", {}, "الصق المفتاح هنا"), inp, msg, go,
       !k.must && h("button", { class: "btn block", style: "margin-top:8px", onclick: () => { delete keys[k.id]; forward(); } }, "تخطّي"));
