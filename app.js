@@ -34,7 +34,9 @@ function h(tag, a, ...kids) {
 }
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ }
+    const t = session(); if (t && k.startsWith("zk_") && k !== "zk_auth") rpc("zk_save", { p_token: t.token, p_k: k, p_v: v }).catch(() => {});
+  },
 };
 const fill = (el, ...kids) => { el.replaceChildren(...kids.flat(2).filter((k) => k != null && k !== false)); return el; };
 const nf = (n) => Number(n).toLocaleString("ar-EG");
@@ -352,7 +354,7 @@ async function subjectView(id) {
       fill(root, h("div", { class: "prog" }, h("span", {}, nf(i + 1) + " / " + nf(deck.length)), h("span", {}, "اتقنت: " + nf(known))),
         h("button", { class: "flash" + (back ? " back" : ""), onclick: () => { back = !back; draw(); } }, h("small", {}, back ? "الإجابة" : "السؤال — اضغط عشان تقلب"), h("div", {}, back ? c.b : c.f)),
         back ? [src(c.q), h("div", { class: "row", style: "margin-top:12px" },
-          h("button", { class: "btn", onclick: () => { again.push(c); i++; back = false; draw(); } }, "↻ راجعها تاني"),
+          h("button", { class: "btn", onclick: () => { back = false; draw(); } }, "↻ راجعها تاني"),
           h("button", { class: "btn pri", onclick: () => { known++; i++; back = false; draw(); } }, "✓ عارفها"))] : null);
     };
     draw();
@@ -499,7 +501,7 @@ async function subjectView(id) {
     const setMode = (m) => { if (m === mode) return; mode = m; reset(); fileI.value = ""; ta.value = ""; b1.setAttribute("aria-pressed", String(m === "file")); b2.setAttribute("aria-pressed", String(m === "paste")); fileBox.style.display = m === "file" ? "block" : "none"; pasteBox.style.display = m === "paste" ? "block" : "none"; };
     b1.onclick = () => setMode("file"); b2.onclick = () => setMode("paste");
     const close = openSheet("رفع للمادة", h("div", {}, h("div", { class: "seg" }, b1, b2), fileBox, pasteBox, list, st,
-      h("div", { class: "meta-line" }, "الملف بيتشاف لكل طلبة المادة. بنحفظ النص المستخرج بس، مش الملف الأصلي."), save));
+      save));
 
     save.addEventListener("click", async () => {
       if (reading) return;
@@ -537,5 +539,51 @@ function route() {
   window.scrollTo(0, 0);
   m ? subjectView(m[1]) : homeView();
 }
-window.addEventListener("hashchange", route);
-route();
+// ---------- الحساب ----------
+const session = () => store.get("zk_auth", null);
+const rpc = (fn, args) => rest("rpc/" + fn, { method: "POST", body: JSON.stringify(args) });
+function wipeLocal() { try { Object.keys(localStorage).filter((k) => k.startsWith("zk_")).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ } }
+// بيانات الحساب من السيرفر هي المرجع على أي جهاز
+async function pull(token) {
+  const data = await rpc("zk_load", { p_token: token });
+  if (data === null) return false;
+  try { for (const k in data) localStorage.setItem(k, JSON.stringify(data[k])); } catch { /* ignore */ }
+  return true;
+}
+function authView() {
+  let isNew = false;
+  const user = h("input", { type: "text", maxlength: "30", autocomplete: "username" });
+  const pin = h("input", { type: "password", inputmode: "numeric", maxlength: "12", autocomplete: "current-password" });
+  const msg = h("div"), go = h("button", { class: "btn pri block", style: "margin-top:16px" });
+  const note = h("div", { class: "meta-line" }, "ملفات المنهج اللي بترفعها بتفيد زمايلك في نفس المادة. واحفظ الرقم السري لأنه مش بيترجع.");
+  const b1 = h("button", {}, "دخول"), b2 = h("button", {}, "حساب جديد");
+  const mode = (n) => { isNew = n; b1.setAttribute("aria-pressed", String(!n)); b2.setAttribute("aria-pressed", String(n)); go.textContent = n ? "اعمل الحساب" : "ادخل"; note.style.display = n ? "block" : "none"; fill(msg); };
+  b1.onclick = () => mode(false); b2.onclick = () => mode(true);
+  go.addEventListener("click", async () => {
+    go.disabled = true; fill(msg);
+    const p = pin.value.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660);
+    try {
+      const r = await rpc("zk_auth", { p_user: user.value, p_pin: p, p_new: isNew });
+      if (r.error) fill(msg, h("div", { class: "err" }, { format: "الاسم من ٣ حروف على الأقل، والرقم السري من ٦ لـ ١٢ رقم.", taken: "الاسم ده مستخدم، اختار غيره.", wrong: "الاسم أو الرقم السري غلط.", locked: "محاولات غلط كتير. جرّب بعد ربع ساعة." }[r.error] || ERR.net));
+      else { wipeLocal(); localStorage.setItem("zk_auth", JSON.stringify(r)); await pull(r.token); showUser(); route(); return; }
+    } catch { fill(msg, h("div", { class: "err" }, ERR.net)); }
+    go.disabled = false;
+  });
+  fill($("#app"), h("h1", {}, "أهلا بيك في ذاكر"), h("p", { class: "lead" }, "اعمل حساب عشان مذاكرتك تفضل محفوظة."),
+    h("div", { class: "card" }, h("div", { class: "seg" }, b1, b2), h("label", {}, "اسم المستخدم"), user, h("label", {}, "الرقم السري (أرقام بس)"), pin, note, msg, go));
+  mode(false);
+}
+function showUser() {
+  $("#logout")?.remove();
+  const t = session(); if (!t) return;
+  $("#gear").before(h("button", { id: "logout", class: "btn sm", style: "margin-inline-start:auto", onclick: async () => {
+    await rpc("zk_logout", { p_token: t.token }).catch(() => {}); wipeLocal(); showUser(); location.hash = "#/"; route();
+  } }, t.username + " · خروج"));
+}
+window.addEventListener("hashchange", () => (session() ? route() : authView()));
+(async () => {
+  const t = session();
+  if (t && !(await pull(t.token).catch(() => true))) wipeLocal();
+  showUser();
+  session() ? route() : authView();
+})();
